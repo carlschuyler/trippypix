@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Add (or reset) a sign-in for the private buckets.
+# Usage: ./add-user NAME BUCKET [BUCKET…]     (BUCKET * = every private bucket)
+# Asks for the password you choose (not shown, at least 4 characters) and prints the USERS entry
+# with exactly what to do with it. Nothing is stored here; the password is never printed back.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+name="${1:-}"
+[[ -n "$name" && $# -ge 2 ]] || { echo "usage: $0 NAME BUCKET [BUCKET…]   (BUCKET * = every private bucket)" >&2; exit 2; }
+shift; buckets=("$@")
+[[ "$name" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "use letters, digits and . _ @ - in the name" >&2; exit 2; }
+
+entry=$(node scripts/hash-password.mjs "$name" "${buckets[@]}")
+
+cat <<STEPS
+
+Entry for $name:
+
+    $entry
+
+1. Cloudflare → Workers & Pages → trippypix → Settings → Variables and Secrets → USERS → Edit.
+   USERS is one JSON object; add the line above inside the braces, with a comma between entries:
+
+    {"someone": {"password": "pbkdf2\$…", "buckets": ["my-album"]}, $entry}
+
+   If $name is already there, replace their old entry (this resets their password and buckets).
+   To change only someone's buckets, edit their "buckets" list in USERS directly.
+2. Save. A changed secret takes effect on the next deployment: push something, or use the ⋯ menu
+   on the latest row of Deployments → Retry deployment, or push an empty commit:
+   git commit --allow-empty -m "Redeploy" && git push
+3. Tell $name, through two different channels:
+   - by email: the address https://<your site>/private/ (it lists their private buckets) and the name "$name"
+   - by text, an end-to-end encrypted messenger, or in person: the password
+   Never both together in one plain email.
+
+To remove $name later: delete their entry from USERS and redeploy. Access is checked against
+USERS on every request, so that takes effect at once, even if they're signed in.
+STEPS

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Regenerate web/photos.js from a photo set's manifest, then serve the page.
+# Usage: ./run-dev [port] [set]   (default port 8000, the main set)
+set -euo pipefail
+cd "$(dirname "$0")"
+set_args=(); [[ -n "${2:-}" ]] && set_args=(--set "$2")
+uv run collage.py "${set_args[@]}" smalls
+uv run collage.py "${set_args[@]}" build
+exec uv run collage.py "${set_args[@]}" serve --port "${1:-8000}"

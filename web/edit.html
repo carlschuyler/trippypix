@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crop editor</title>
+<!-- Local tool: needs `collage.py serve` or `collage.py crop DIR` (GET /api/crops, POST /api/crop). Not deployed. -->
+<style>
+  :root { --bg: #1b1b1b; --fg: #e8e8e8; --btn: #333; }
+  body { margin: 0; padding: 12px 16px; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+  button, input { background: var(--btn); color: var(--fg); border: 1px solid #555; border-radius: 4px; padding: 6px 12px; font: inherit; }
+  button:hover { background: #444; }
+  input { width: 14em; }
+  #name { font-weight: 600; }
+  #status { opacity: .7; min-width: 6em; }
+  .spacer { flex: 1; }
+  .hint { opacity: .6; font-size: 12px; }
+  main { display: flex; gap: 16px; align-items: flex-start; }
+  #wrap { position: relative; line-height: 0; touch-action: none; user-select: none; }
+  #img { max-width: calc(100vw - 32px - 256px); max-height: calc(100vh - 90px); display: block; }
+  #img.diag { transform: rotate(var(--rot)) scale(0.7071); }   /* a diagonal photo, turned level */
+  body.diag #ov, body.diag #full { display: none; }
+  #del { margin-left: 12px; border-color: #a33; }
+  #ov { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #ov .shade { fill: rgba(0,0,0,.55); fill-rule: evenodd; pointer-events: none; }
+  #ov .square { fill: none; stroke: rgba(255,255,255,.5); stroke-dasharray: 6 5; stroke-width: 1; pointer-events: none; }
+  #ov .diamond { fill: transparent; stroke: #fff; stroke-width: 2; cursor: move; }
+  #ov .handle { fill: #fff; stroke: #000; stroke-width: 1; cursor: nwse-resize; }
+  aside { width: 240px; flex: none; }
+  #pv { width: 240px; height: 240px; display: block; }
+  aside p { margin: 8px 0; }
+</style>
+</head>
+<body>
+<header>
+  <button id="prev" title="Previous (left arrow)">&#8249; Prev</button>
+  <button id="next" title="Next (right arrow)">Next &#8250;</button>
+  <span id="name"></span><span id="pos" class="hint"></span>
+  <input id="jump" placeholder="Go to photo name…" list="names"><datalist id="names"></datalist>
+  <button id="full" title="Crop the whole shorter side (F)">Full size</button>
+  <button id="del" title="Take this photo out of the set (its original file is kept)" hidden>Delete</button>
+  <span id="status"></span>
+  <span class="spacer"></span>
+  <span class="hint">Drag the diamond to move it, a corner or the wheel to resize. Saves on release.</span>
+</header>
+<main>
+  <div id="wrap">
+    <img id="img" alt="">
+    <svg id="ov">
+      <path class="shade"></path>
+      <rect class="square"></rect>
+      <polygon class="diamond"></polygon>
+      <g class="handles"></g>
+    </svg>
+  </div>
+  <aside>
+    <canvas id="pv" width="480" height="480"></canvas>
+    <p class="hint">How the photo shows in a diamond.</p>
+    <p class="hint" id="note"></p>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const img = $('img'), ov = $('ov');
+let photos = [], idx = 0;
+// the crop in the photo's own pixels: center (cx, cy) and square side; diamond = the square's inscribed diamond
+let W = 0, H = 0, cx = 0, cy = 0, side = 0, saveTimer = null;
+
+const clampCrop = () => {
+  const m = Math.min(W, H);
+  side = Math.min(m, Math.max(0.1 * m, side));
+  cx = Math.min(W - side / 2, Math.max(side / 2, cx));
+  cy = Math.min(H - side / 2, Math.max(side / 2, cy));
+};
+
+function draw() {
+  ov.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const r = side / 2, pts = [[cx, cy - r], [cx + r, cy], [cx, cy + r], [cx - r, cy]];
+  ov.querySelector('.diamond').setAttribute('points', pts.map(p => p.join(',')).join(' '));
+  const sq = ov.querySelector('.square');
+  sq.setAttribute('x', cx - r); sq.setAttribute('y', cy - r); sq.setAttribute('width', side); sq.setAttribute('height', side);
+  ov.querySelector('.shade').setAttribute('d', `M0 0H${W}V${H}H0Z M${pts.map(p => p.join(' ')).join(' L')}Z`);
+  const k = W / img.clientWidth;   // handles stay the same size on screen
+  ov.querySelector('.handles').innerHTML = pts.map(([x, y], i) =>
+    `<circle class="handle" data-i="${i}" cx="${x}" cy="${y}" r="${7 * k}"></circle>`).join('');
+  preview();
+}
+
+function preview() {
+  const c = $('pv'), g = c.getContext('2d'), n = c.width, p = photos[idx];
+  g.clearRect(0, 0, n, n);
+  g.save();
+  g.beginPath(); g.moveTo(n / 2, 0); g.lineTo(n, n / 2); g.lineTo(n / 2, n); g.lineTo(0, n / 2); g.closePath(); g.clip();
+  if (p.rot) {   // diagonal photo: its square, turned level, is the diamond
+    const s = n / Math.SQRT2;
+    g.translate(n / 2, n / 2); g.rotate(p.rot * Math.PI / 180);
+    g.drawImage(img, -s / 2, -s / 2, s, s);
+  } else g.drawImage(img, cx - side / 2, cy - side / 2, side, side, 0, 0, n, n);
+  g.restore();
+}
+
+function show(i) {
+  idx = (i + photos.length) % photos.length;
+  const p = photos[idx];
+  $('name').textContent = p.name;
+  $('pos').textContent = `${idx + 1} / ${photos.length}`;
+  $('status').textContent = '';
+  history.replaceState(null, '', '#' + encodeURIComponent(p.name));
+  // diagonal photos: shown turned level, nothing to crop
+  document.body.classList.toggle('diag', !!p.rot);
+  img.classList.toggle('diag', !!p.rot);
+  img.style.setProperty('--rot', (p.rot || 0) + 'deg');
+  img.onload = () => {
+    if (p.rot) { preview(); return; }
+    W = img.naturalWidth; H = img.naturalHeight;
+    side = Math.min(W, H) * (p.size || 1);
+    cx = p.focus[0] * W; cy = p.focus[1] * H;
+    clampCrop(); draw();
+  };
+  img.src = p.url;
+}
+
+async function save() {
+  clearTimeout(saveTimer);
+  const p = photos[idx];
+  const body = { name: p.name, focus: [cx / W, cy / H], size: side / Math.min(W, H) };
+  $('status').textContent = 'Saving…';
+  const r = await fetch('api/crop', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) { $('status').textContent = 'Not saved: ' + r.status; return; }
+  Object.assign(p, await r.json());
+  if (photos[idx] === p) $('status').textContent = 'Saved';
+}
+const saveSoon = () => { clearTimeout(saveTimer); saveTimer = setTimeout(save, 400); };
+
+// photo pixels under the pointer
+const at = e => { const b = img.getBoundingClientRect(); return [(e.clientX - b.left) * W / b.width, (e.clientY - b.top) * H / b.height]; };
+let drag = null;
+ov.addEventListener('pointerdown', e => {
+  const [x, y] = at(e);
+  if (e.target.classList.contains('handle')) drag = { mode: 'size' };
+  else {
+    if (!e.target.classList.contains('diamond')) { cx = x; cy = y; clampCrop(); draw(); }   // outside: jump there
+    drag = { mode: 'move', dx: cx - x, dy: cy - y };
+  }
+  ov.setPointerCapture(e.pointerId);
+});
+ov.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const [x, y] = at(e);
+  if (drag.mode === 'move') { cx = x + drag.dx; cy = y + drag.dy; }
+  else side = 2 * (Math.abs(x - cx) + Math.abs(y - cy));   // the corner follows the pointer
+  clampCrop(); draw();
+});
+const end = () => { if (drag) { drag = null; save(); } };
+ov.addEventListener('pointerup', end);
+ov.addEventListener('pointercancel', end);
+ov.addEventListener('wheel', e => {
+  e.preventDefault();
+  side *= Math.exp(-e.deltaY * 0.001);
+  clampCrop(); draw(); saveSoon();
+}, { passive: false });
+const resize = f => { if (photos[idx]?.rot) return; side *= f; clampCrop(); draw(); saveSoon(); };
+window.addEventListener('resize', () => W && draw());
+
+$('prev').onclick = () => show(idx - 1);
+$('next').onclick = () => show(idx + 1);
+$('full').onclick = () => resize(Infinity);
+$('del').onclick = async () => {
+  const p = photos[idx];
+  if (!confirm(`Delete ${p.name} from this set? It is taken off the site at the next deploy; the original file is kept.`)) return;
+  const r = await fetch('api/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: p.name }) });
+  if (!r.ok) { $('status').textContent = 'Not deleted: ' + r.status; return; }
+  photos.splice(idx, 1);
+  $('names').querySelector(`option[value="${CSS.escape(p.name)}"]`)?.remove();
+  if (!photos.length) { $('name').textContent = 'No photos left.'; img.removeAttribute('src'); return; }
+  show(idx);
+  $('status').textContent = `Deleted ${p.name}`;
+};
+$('jump').onchange = e => {
+  const i = photos.findIndex(p => p.name.toLowerCase() === e.target.value.trim().toLowerCase());
+  if (i >= 0) { show(i); e.target.value = ''; e.target.blur(); }
+};
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input')) return;
+  if (e.key === 'ArrowLeft') show(idx - 1);
+  else if (e.key === 'ArrowRight') show(idx + 1);
+  else if (e.key === '+' || e.key === '=') resize(1.05);
+  else if (e.key === '-') resize(1 / 1.05);
+  else if (e.key === 'f' || e.key === 'F') resize(Infinity);
+});
+
+fetch('api/crops').then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
+  photos = d.photos;
+  $('note').textContent = d.note || '';
+  $('del').hidden = !d.canDelete;
+  if (!photos.length) { $('name').textContent = 'No photos to crop here.'; return; }
+  $('names').replaceChildren(...photos.map(p => Object.assign(document.createElement('option'), { value: p.name })));
+  const start = photos.findIndex(p => p.name === decodeURIComponent(location.hash.slice(1)));
+  show(Math.max(0, start));
+}, () => { $('name').textContent = 'Start it with ./run-dev (or uv run collage.py crop DIR), then open /edit.html.'; });
+</script>
+</body>
+</html>

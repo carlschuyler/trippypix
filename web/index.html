@@ -1,0 +1,2679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrippyPix</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root { --bg: #1b1b1b; --fg: #e8e8e8; --btn: #333; }
+  body { margin: 0; padding: 16px; background: var(--bg); color: var(--fg); font: 14px system-ui, sans-serif; }
+  header { margin-bottom: 12px; }
+  header .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sep { width: 1px; align-self: stretch; background: #444; margin: 0 4px; }
+  .spacer { flex: 1; }
+  .seg { display: inline-flex; align-items: stretch; }
+  .seg > button { border-radius: 0; margin-left: -1px; }
+  .seg > button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+  .seg > button[data-mode=dice] { border-radius: 0 4px 4px 0; }
+  .seg > button[aria-pressed="true"] { background: #5a5a5a; border-color: #888; }
+  /* a view's own options (Shape, Projection, ...) slide out of its pressed button, inside it */
+  .segx { display: inline-flex; align-items: center; gap: 6px; max-width: 0; overflow: hidden; white-space: nowrap;
+          padding: 0; margin-left: -1px; border: 0 solid #888; background: #5a5a5a;
+          transition: max-width .8s ease, padding .8s ease; }
+  .segx.open { padding: 0 8px 0 4px; border-width: 1px 1px 1px 0; }   /* max-width: set by slide() */
+  .seg > button.withx { border-right-color: transparent; }
+  .seg > button[data-mode=dice].withx { border-radius: 0; }
+  .segx[data-for=dice].open { border-radius: 0 4px 4px 0; }
+  .segx select { padding: 3px 6px; }
+  .lookopts { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding-left: 10px; border-left: 1px solid #888; }
+  .segx button { padding: 3px 8px; }
+  body.plain .segx { display: none; }
+  /* leaving for Photos or Slides: the open options slide back in before their button hides */
+  body.plain .seg > button.keep { display: inline-block; }
+  body.plain .seg .segx.keep { display: inline-flex; }
+  .menu { position: relative; }
+  .menu summary { list-style: none; cursor: pointer; background: var(--btn); border: 1px solid #555; border-radius: 4px; padding: 6px 12px; }
+  .menu summary::-webkit-details-marker { display: none; }
+  /* chevrons: down when closed, turned up when open */
+  .menu summary::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: 6px; vertical-align: -1px;
+    background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpolyline points='2,4 6,8 10,4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpolyline points='2,4 6,8 10,4' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .2s; }
+  .menu[open] > summary::after { transform: rotate(180deg); }
+  .chev { width: .8em; height: .8em; vertical-align: -1px; fill: none; stroke: currentColor; stroke-width: 1.8;
+    stroke-linecap: round; stroke-linejoin: round; transition: transform .2s; }
+  [aria-expanded="true"] > .chev { transform: rotate(180deg); }
+  .menu > div { position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; display: flex; flex-direction: column; gap: 4px;
+                background: #262626; border: 1px solid #555; border-radius: 4px; padding: 6px; white-space: nowrap; }
+  .drawer { display: none; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+  body.tuning .drawer { display: flex; }
+  fieldset { border: 1px solid #444; border-radius: 6px; padding: 6px 12px 8px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+  legend { opacity: .7; padding: 0 4px; font-size: 12px; }
+  #full { font-size: 16px; padding: 4px 10px; }
+  /* show options only where they apply */
+  body.mode-dice .nodice, body.mode-dice .only-layout, body.mode-dice .drawer { display: none !important; }
+  #bgcustom { width: 34px; height: 30px; padding: 0 2px; border: 1px solid #555; border-radius: 4px; background: var(--btn); }
+  body:not(.bg-custom) #bgcustom { display: none; }
+  /* New photos differs from Shuffle only where the arrangement itself is random: Classic mix */
+  body:not(.classic) .only-classic { display: none !important; }
+  body.mode-map .only-layout, body.scatter .only-layout { display: none; }
+  body.glass fieldset.fade, body:not(.glass) fieldset.glass { display: none; }
+  body:not(.wave) .only-wave, body:not(.anim) .only-anim { display: none; }
+  button { background: var(--btn); color: var(--fg); border: 1px solid #555; border-radius: 4px; padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #444; }
+  #info { opacity: .7; margin-left: 8px; }
+  #gpu { opacity: .5; font-size: 12px; }
+  label { display: inline-flex; align-items: center; gap: 6px; }
+  #favonly[hidden], #albummenu[hidden] { display: none; }
+  /* Live: a toggle button lit like the view buttons; its settings slide out of it when on */
+  .liveseg { display: inline-flex; align-items: stretch; }
+  .liveseg button[aria-pressed="true"] { background: #5a5a5a; border-color: #888; }
+  .liveseg button.withx { border-radius: 4px 0 0 4px; border-right-color: transparent; }
+  .liveseg .segx { gap: 12px; }
+  .liveseg .segx.open { border-radius: 0 4px 4px 0; }
+  /* fewer / more: side by side, big enough for a finger on touch screens */
+  .npsteps { display: inline-flex; gap: 4px; }
+  .npstep { min-width: 30px; height: 28px; padding: 0 6px; font-size: 18px; line-height: 1; border-radius: 4px; }
+  @media (pointer: coarse) { .npstep { min-width: 40px; height: 36px; font-size: 22px; } }
+  #albummenu > div { left: 0; right: auto; }
+  #albumlist { display: flex; flex-direction: column; gap: 4px; }
+  #albumlist button { text-align: left; border: none; background: none; }
+  #albumlist button:hover { background: #444; }
+  #albumlist button[aria-current="true"]::before { content: "\2713  "; }
+  /* the other site (Public from the private photos, Private back from the public ones): set apart */
+  #albumlist button.site { color: #e6b34a; }
+  #albumlist button.site:not(:first-child) { border-top: 1px solid #444; border-radius: 0; padding-top: 8px; }
+  #albumlist:not(:empty) + #favonly { border-top: 1px solid #444; padding-top: 6px; }
+  label span { min-width: 3.5em; font-variant-numeric: tabular-nums; }
+  header input[type=range] { width: 110px; }
+  #npv { min-width: 2.2em; }
+  .lbl { opacity: .8; }
+  header .bar { column-gap: 6px; }
+  /* narrow screens (phones): the controls wrap onto several lines instead of running off the side.
+     View buttons wrap as separate buttons; the open view's and Live's options get lines of their
+     own, below the buttons, and wrap too (shown at once, without sliding out). */
+  @media (max-width: 900px) {
+    .seg, .liveseg, .lookopts { flex-wrap: wrap; gap: 6px; }
+    .seg > button, .seg > button:first-child, .seg > button[data-mode=dice], .seg > button.withx, .seg > button[data-mode=dice].withx,
+    .liveseg button.withx { border-radius: 4px; margin-left: 0; }
+    .seg > button.withx, .liveseg button.withx { border-right-color: #888; }
+    .segx { transition: none; }
+    .segx.open { max-width: none !important; order: 1; flex: 1 1 100%; flex-wrap: wrap; white-space: normal; gap: 6px 10px;
+                 padding: 6px 8px; border-width: 1px; border-radius: 4px !important; margin-left: 0; }
+    .lookopts { margin-left: 0; padding-left: 0; border-left: none; }
+  }
+  main { display: flex; gap: 16px; align-items: stretch; }   /* panel stretches to the presentation's height */
+  #stage { flex: 1 1 auto; min-width: 0; }
+  /* --hdr: the header's current height (it grows when the settings drawer opens) */
+  /* --vh: the visible height. 100vh on phones is the tallest the view gets (browser bars hidden), so
+     anything sized by it runs under the bars; dvh follows them */
+  :root { --vh: 100vh; }
+  @supports (height: 100dvh) { :root { --vh: 100dvh; } }
+  #c { display: block; cursor: pointer; max-width: 100%; max-height: calc(var(--vh) - var(--hdr, 60px) - 40px); margin: 0 auto; }
+  #s { display: none; width: 100%; height: calc(var(--vh) - var(--hdr, 60px) - 90px); cursor: grab; touch-action: none; }
+  /* the panel is as tall as the presentation (flex stretch); the photo takes what the bar and
+     metadata leave (fitPanel) */
+  #panel { display: none; flex: 0 0 38%; flex-direction: column; min-height: 320px; }
+  #stage { align-self: flex-start; }
+  body.panel #panel { display: flex; }
+  #panel .frame { flex: 1 1 0; min-height: 80px; display: grid; place-items: center; overflow: hidden; }
+  #panel img { transform-origin: center; }
+  #panel .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  #panel a { color: var(--fg); opacity: .7; }
+  .heart { font-size: 20px; line-height: 1; padding: 2px 8px; margin-right: 6px; }
+  /* one heart shape: outlined when off, filled when on, both in the same red */
+  .heart svg { width: 1em; height: 1em; display: block; fill: none; stroke: #e0245e; stroke-width: 2; stroke-linejoin: round; }
+  .heart[aria-pressed="true"] svg { fill: #e0245e; }
+  .heart[hidden] { display: none; }
+  #psum { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: 13px; }
+  #psum > div { flex: 1; display: grid; gap: 4px; }
+  #psum .place { font-weight: 600; }
+  #psum .copy { font-size: 11px; font-weight: 300; }
+  #pmore { padding: 0 6px; line-height: 1.4; }
+  #pmeta[hidden] { display: none; }
+  #pmeta { flex: none; display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 12px 0 0; font-size: 13px; }
+  #pmeta dt { opacity: .6; }
+  #pmeta dd { margin: 0; }
+  @media (max-width: 700px) { main { flex-direction: column; } #stage { align-self: stretch; } #panel { flex-basis: auto; width: 100%; } }
+  #s:active { cursor: grabbing; }
+  select { background: var(--btn); color: var(--fg); border: 1px solid #555; border-radius: 4px; padding: 5px 8px; }
+  #playbar { display: none; }
+  /* slides: one photo at a time */
+  .only-slides, #slides { display: none; }
+  body.mode-slides .only-slides { display: inline-block; }
+  /* Slides is the plain default: the header offers just Slides and Trippy (which reveals everything) */
+  body.plain header .bar > :not(.seg):not(.only-thumbs):not(.always), body.plain .drawer, body.plain #c { display: none !important; }
+  /* Private buckets and Sign out links, on private pages (under /private/) only */
+  .navlink { color: var(--fg); opacity: .75; text-decoration: none; padding: 6px 4px; }
+  .navlink:hover { opacity: 1; text-decoration: underline; }
+  body.plain .navlink { margin-left: auto; }
+  body.plain .navlink ~ .navlink { margin-left: 0; }
+  #about { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0,0,0,.6); }
+  #about[hidden] { display: none; }
+  #about .box { position: relative; max-width: min(460px, 90vw); background: #262626; border: 1px solid #555; border-radius: 8px; padding: 18px 22px; }
+  #about h2 { margin: 0 0 10px; font-size: 20px; }
+  #about .ver a { color: inherit; }
+  #about hr { border: 0; border-top: 1px solid #444; margin: 14px 0 0; }
+  #about .ver { opacity: .7; font-size: 13px; font-variant-numeric: tabular-nums; margin-bottom: 0; }
+  #aboutclose { position: absolute; top: 8px; right: 8px; }
+  body:not(.in-private) #signout, body:not(.in-private) #buckets { display: none !important; }
+  body.plain #signout { margin-left: 0; }
+  body.plain .seg [data-mode=pattern], body.plain .seg [data-mode=map], body.plain .seg [data-mode=sphere], body.plain .seg [data-mode=dice],
+  body:not(.plain) .seg [data-mode=trippy] { display: none; }
+  /* thumbnails: every photo, upright, in the current order */
+  .only-thumbs, #thumbs { display: none; }
+  body.mode-thumbs .only-thumbs, body.mode-slides .only-thumbs { display: inline-block; }
+  body:not(.shuffled) #tdate { display: none !important; }
+  body.mode-thumbs #thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .thumb { aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; background: #111; border-radius: 4px; cursor: pointer; }
+  .thumb:hover { outline: 2px solid #777; }
+  .thumb img.level { width: 100%; height: 100%; object-fit: contain; }
+  .thumb img.diag { width: 70.7%; height: 70.7%; }   /* turned 45 degrees, the diamond fits the cell */
+  /* the grid scrolls; the details panel stays in view beside it */
+  body.mode-thumbs #panel { align-self: flex-start; position: sticky; top: 16px; height: calc(var(--vh) - var(--hdr, 60px) - 40px); }
+  .tools { position: absolute; left: 10px; bottom: 8px; display: flex; gap: 6px; z-index: 2; }
+  .tools button, .tools select { background: rgba(0,0,0,.45); border-color: rgba(255,255,255,.25); }
+  .tools button[aria-pressed="true"] { background: rgba(90,90,90,.8); }
+  .tools .speed { background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); border-radius: 4px; padding: 2px 8px; gap: 6px; }
+  .tools .speed input { width: 90px; }
+  .tools .speed span { min-width: 2.2em; }
+  body.mode-slides #slides { display: block; }
+  #slides { position: relative; overflow: hidden; height: calc(var(--vh) - var(--hdr, 60px) - 40px); background: #111; border-radius: 4px;
+            touch-action: none; }   /* swipes and pinches are handled by the page */
+  body.full.mode-slides { padding: 0; }
+  body.full #slides { height: var(--vh); border-radius: 0; background: #000; }
+  /* full screen slides: only the photos and caption (keys still work: arrows, space, Esc) */
+  body.full #slides .tools { display: none !important; }
+  /* full screen: back and forward show while the mouse is over the left or right sixth */
+  body.full #slides .nav { top: 0; bottom: 0; width: 16%; transform: none; border-radius: 0; background: none; opacity: 0;
+                           transition: opacity .2s; text-shadow: 0 1px 4px #000; font-size: 56px; }
+  body.full #slides .nav.prev { left: 0; text-align: left; padding-left: 24px; }
+  body.full #slides .nav.next { right: 0; text-align: right; padding-right: 24px; }
+  body.full #slides .nav:hover { opacity: .85; }
+  .sfav { position: absolute; top: 10px; right: 10px; margin: 0; font-size: 24px; z-index: 3;
+          background: rgba(0,0,0,.35); border: none; border-radius: 6px; text-shadow: 0 1px 3px #000; }
+  /* full screen: the heart shows while the mouse is over the top right corner */
+  body.full #slides .sfav { top: 0; right: 0; width: 16%; height: 20%; border-radius: 0; background: none;
+                            text-align: right; vertical-align: top; padding: 20px 24px 0 0; display: flex;
+                            justify-content: flex-end; align-items: flex-start; font-size: 32px; opacity: 0; transition: opacity .2s; }
+  body.full #slides .sfav:hover { opacity: .9; }
+  body.full #slides .sfav[hidden] { display: none; }
+  .slide { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; cursor: pointer; }
+  .slide img { transform-origin: center; }
+  /* level photo: fills the slide box, letterboxed, never larger than it */
+  .slide img.level { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 40px; line-height: 1; padding: 6px 16px 12px;
+         background: rgba(0,0,0,.35); border: none; border-radius: 6px; opacity: .6; z-index: 2; }
+  .nav:hover { opacity: 1; background: rgba(0,0,0,.55); }
+  .nav.prev { left: 10px; } .nav.next { right: 10px; }
+  .caption { display: none; }
+  #slides.captions .caption { display: block; }
+  /* room below the photo for the caption, which sits above the controls (full screen hides them) */
+  #slides.captions .slide { bottom: 74px; }
+  #slides .caption { bottom: 48px; }
+  body.full #slides.captions .slide { bottom: 36px; }
+  body.full #slides .caption { bottom: 10px; }
+  .caption b { font-weight: 600; }
+  .caption { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 13px; opacity: .75; z-index: 2;
+             text-shadow: 0 1px 3px #000; pointer-events: none; }
+  body.sphere #playbar { display: flex; justify-content: center; margin-top: 8px; }
+  #play { font-size: 18px; min-width: 56px; }
+  /* full screen: only the picture (and the photo panel, if open) */
+  body.full header, body.full #playbar { display: none !important; }
+  /* controls hidden: one small button brings them back (so does a tap on an empty spot) */
+  #showctl { display: none; position: fixed; right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom));
+             z-index: 15; font-size: 18px; line-height: 1; padding: 6px 10px; opacity: .6;
+             background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.25); border-radius: 6px; }
+  body.full #showctl { display: block; }
+  /* sphere and dice: zoom in and out, stacked like a map's (pinching isn't always available) */
+  #zoombar { display: none; position: fixed; right: calc(10px + env(safe-area-inset-right)); bottom: calc(56px + env(safe-area-inset-bottom));
+             z-index: 15; flex-direction: column; border: 1px solid rgba(255,255,255,.25); border-radius: 6px; overflow: hidden; }
+  body.sphere #zoombar { display: flex; }
+  #zoombar button { width: 40px; height: 40px; padding: 0; font-size: 22px; line-height: 1; border: none; border-radius: 0;
+                    background: rgba(0,0,0,.55); }
+  #zoombar button + button { border-top: 1px solid rgba(255,255,255,.25); }
+  body.full #c { max-height: calc(var(--vh) - 32px); }
+  body.full #s { height: calc(var(--vh) - 32px); }
+  body.sphere #c { display: none; }
+  body.sphere #s { display: block; }
+  /* narrow screens (phones): the photo's details slide up over the page as a sheet, closed with its x */
+  @media (max-width: 700px) {
+    body #panel, body.mode-thumbs #panel {
+      display: flex; position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 20; width: auto;
+      height: 85vh; height: 85dvh; min-height: 0; align-self: auto; box-sizing: border-box;
+      padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--bg);
+      border-radius: 12px 12px 0 0; box-shadow: 0 -4px 24px rgba(0,0,0,.6);
+      transform: translateY(100%); visibility: hidden;
+      transition: transform .35s cubic-bezier(.32, .72, 0, 1), visibility 0s .35s; }
+    body.panel #panel { transform: none; visibility: visible; transition: transform .35s cubic-bezier(.32, .72, 0, 1); }
+    #pclose { font-size: 22px; line-height: 1; padding: 4px 12px; }
+    /* the slide buttons fit across: Slideshow as its icon, a shorter speed slider, wrap if need be */
+    #slides .tools { right: 10px; flex-wrap: wrap; gap: 4px; }
+    #slideshow .sslbl { display: none; }
+    .tools .speed { gap: 4px; padding: 2px 6px; }
+    .tools .speed input { width: 50px; }
+    .tools select { max-width: 72px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <details id="albummenu" class="menu always" title="Album" hidden><summary></summary>
+      <div><span id="albumlist"></span><label id="favonly" title="Only your favorite photos" hidden><input type="checkbox"> Only Favorites</label></div>
+    </details>
+    <div class="seg" role="group" aria-label="View">
+      <button data-mode="thumbs">Photos</button><button data-mode="slides">Slides</button><button data-mode="trippy">Trippy</button><button data-mode="pattern">Pattern</button><span class="segx" data-for="pattern"><select id="shape" title="Shape"><option value="rect">Rectangle</option><option value="square">Square</option><option value="tri">Triangle</option><option value="diamond">Diamond</option><option value="classic">Classic mix</option></select></span><button data-mode="map">Map</button><span class="segx" data-for="map"><select id="map" title="Projection"><option value="equirect">Equirectangular</option><option value="mercator">Mercator</option><option value="goode">Goode (interrupted)</option><option value="net">Cube net</option></select></span><button data-mode="sphere">Sphere</button><span class="segx" data-for="sphere"><select id="kind" title="Sphere layout"><option value="cube">Cube</option><option value="scatter">Scatter</option></select></span><button data-mode="dice">Dice</button><span class="segx" data-for="dice"><select id="die" title="Die"><option value="d4">d4</option><option value="d6">d6</option><option value="d8">d8</option><option value="d10">d10</option><option value="d12">d12</option><option value="d20" selected>d20</option><option value="d24">d24</option><option value="d30">d30</option><option value="d48">d48</option><option value="d60">d60</option><option value="d120">d120</option></select></span>
+    </div>
+    <button id="tshuffle" class="only-thumbs" title="Show the photos in a new random order (the grid and the slides share it)">Shuffle</button>
+    <button id="tdate" class="only-thumbs" title="Back to the order they were taken">By date</button>
+    <span class="sep collage"></span>
+    <button id="shuffle" class="collage" title="New layout and photos">Shuffle</button>
+    <button id="photos" class="collage only-classic" title="Same arrangement, other photos">New photos</button>
+    <span class="liveseg collage">
+      <button id="live" aria-pressed="false" title="Live shuffle: every few seconds, swap some of the photos for others">Live</button>
+      <span class="segx" id="livex">
+        <label title="Seconds between swaps">Speed <input id="livesp" type="range" min="0.5" max="10" step="0.5" value="2"> <span id="livev"></span></label>
+        <label title="How many photos are swapped out each time">Swap <input id="liven" type="range" min="1" max="20" step="1" value="1"> <span id="livenv"></span></label>
+        <label title="Spread each period's swaps out: this many swaps per Speed period, evenly spaced, each fading in over two of those gaps (1: one swap per period, no fade)">Stagger <input id="livest" type="range" min="1" max="8" step="1" value="1"> <span id="livestv"></span></label>
+      </span>
+    </span>
+    <label class="collage nodice" title="How many photos to show">Photos <input id="np" type="range" min="1" max="200" step="1" value="200"> <span id="npv"></span>
+      <span class="npsteps"><button id="npdn" class="npstep" title="Fewer: the next count that leaves no empty places" aria-label="Fewer photos">&minus;</button><button id="npup" class="npstep" title="More: the next count that leaves no empty places" aria-label="More photos">+</button></span></label>
+    <span id="lookopts" class="lookopts">
+      <span class="lbl">Background</span>
+      <select id="bgsel" title="Background color"><option value="random">Random</option><option value="#111111">Black</option><option value="#ffffff">White</option><option value="#f4efe6">Off-white</option><option value="#1d2a3a">Navy</option><option value="#6e2b2b">Maroon</option><option value="#2f3d2f">Green</option><option value="custom">Custom…</option></select>
+      <input id="bgcustom" type="color" value="#333333" title="Custom background color">
+      <span class="lbl">Borders</span>
+      <select id="border" title="Border style"><option value="fade">Fade</option><option value="glass">Stained glass</option></select>
+      <button id="tune" aria-expanded="false" title="Border settings">Adjust <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><polyline points="2,4 6,8 10,4"/></svg></button>
+    </span>
+    <span class="spacer"></span>
+    <span id="info"></span>
+    <span id="gpu" class="collage"></span>
+    <details class="menu collage"><summary>Download</summary>
+      <div><button id="png">Image (PNG)</button><button id="json" class="only-layout">Layout file</button></div>
+    </details>
+    <button id="full" title="Full screen (Esc to leave)">&#x26F6;</button>
+    <a id="aboutlink" class="always navlink" href="#" title="About this site">About</a>
+    <a id="buckets" class="always navlink" href="/private/" title="Your private buckets">Private buckets</a>
+    <a id="signout" class="always navlink" href="/logout">Sign out</a>
+  </div>
+  <div class="drawer">
+    <fieldset class="fade"><legend>Fade</legend>
+      <label>Width <input id="bw" type="range" min="0" max="25" step="0.5" value="6"> <span id="bwv"></span></label>
+      <label>Sharpness <input id="bs" type="range" min="1" max="10" step="0.5" value="3"> <span id="bsv"></span></label>
+    </fieldset>
+    <fieldset class="glass"><legend>Border</legend>
+      <label>Width <input id="gw" type="range" min="1" max="40" step="0.5" value="7"> <span id="gwv"></span></label>
+      <label>Wave <input id="gaa" type="range" min="0" max="300" step="5" value="0"> <span id="gaav"></span></label>
+      <label class="only-wave">Wavelength <input id="gwl" type="range" min="0.25" max="6" step="0.25" value="1"> <span id="gwlv"></span></label>
+    </fieldset>
+    <fieldset class="glass"><legend>Glass</legend>
+      <label>Shard size <input id="gs" type="range" min="2" max="25" step="0.5" value="7"> <span id="gsv"></span></label>
+      <label>Lines <input id="gt" type="range" min="0" max="2" step="0.05" value="0.4"> <span id="gtv"></span></label>
+      <label>Brightness <input id="gl" type="range" min="0" max="60" step="1" value="25"> <span id="glv"></span></label>
+    </fieldset>
+    <fieldset class="glass"><legend>Motion</legend>
+      <label>Animate <input id="ga" type="checkbox"></label>
+      <label class="only-anim">Speed <input id="gv" type="range" min="1" max="100" step="1" value="20"> <span id="gvv"></span></label>
+    </fieldset>
+  </div>
+</header>
+<main>
+  <div id="stage">
+    <div id="thumbs"></div>
+    <div id="slides">
+      <div class="slide"><img alt="" crossorigin="anonymous"></div><div class="slide"><img alt="" crossorigin="anonymous"></div>
+      <button class="nav prev" title="Previous (left arrow)">&#8249;</button>
+      <button class="nav next" title="Next (right arrow)">&#8250;</button>
+      <div class="caption"></div>
+      <button class="heart sfav" title="Favorite" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg></button>
+      <div class="tools">
+        <button id="slideshow" title="Play the slides, slowly panning (space)">&#9654;<span class="sslbl"> Slideshow</span></button>
+        <label class="speed" title="Seconds per photo">&#9201; <input id="sspeed" type="range" min="2" max="30" step="1" value="8"> <span id="sspeedv"></span></label>
+        <select id="trans" title="Transition"><option value="slide">Slide</option><option value="fade">Fade &amp; pan</option></select>
+        <button id="capbtn" title="Show place and date" aria-pressed="false">&#9432;</button>
+        <button class="fullbtn" title="Full screen (Esc to leave)">&#x26F6;</button>
+      </div>
+    </div>
+    <canvas id="c"></canvas>
+    <canvas id="s"></canvas>
+    <div id="playbar"><button id="play" title="Stop rotating" aria-pressed="true">&#9208;</button></div>
+  </div>
+  <button id="showctl" title="Show the controls (or tap an empty spot)">&#9776;</button>
+  <div id="zoombar"><button id="zoomin" title="Zoom in" aria-label="Zoom in">+</button><button id="zoomout" title="Zoom out" aria-label="Zoom out">&minus;</button></div>
+  <aside id="panel">
+    <div class="bar">
+      <span><button id="pfav" class="heart" title="Favorite" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.2 5.3 3.1 1.7-1.9 3.2-3.1 5.3-3.1 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg></button>
+        <a id="pname" target="_blank" rel="noopener"></a></span>
+      <button id="pclose" title="Close">&times;</button>
+    </div>
+    <div class="frame"><img id="pimg" alt="" crossorigin="anonymous"></div>
+    <div id="psum"><div id="psumtext"></div>
+      <button id="pmore" title="All details" aria-expanded="false" aria-controls="pmeta"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><polyline points="2,4 6,8 10,4"/></svg></button></div>
+    <dl id="pmeta" hidden></dl>
+  </aside>
+</main>
+<div id="about" role="dialog" aria-modal="true" aria-labelledby="abouttitle" hidden>
+  <div class="box">
+    <button id="aboutclose" title="Close">&times;</button>
+    <h2 id="abouttitle">TrippyPix™</h2>
+    <p>Photos as diamonds: a grid, slides, tiled patterns, world maps and a sphere you can spin,
+      with fading or stained-glass borders. Click a photo for where and when it was taken.</p>
+    <p class="ver">Photos © Carlton Schuyler. All rights reserved: no copying or reuse without
+      permission.</p>
+    <p class="ver">Site code © 2026 Carlton Schuyler, released under the
+      <a href="https://opensource.org/license/mit" target="_blank" rel="noopener">MIT License</a>
+      (the code only, not the photos).</p>
+    <p class="ver">TrippyPix™ is a trademark of Carlton Schuyler.</p>
+    <hr>
+    <p class="ver" id="aboutver"></p>
+  </div>
+</div>
+<script src="version.js" onerror="window.VERSION = null"></script>
+<script src="photos.js"></script>
+<script>
+// Albums (?album=KEY): the page shows only that album's photos; ?fav=1 (any album) only the
+// favorites, applied once they've loaded (at the end). Changing either reloads the page.
+const ALBUMS = window.ALBUMS || {};
+const albumKey = new URLSearchParams(location.search).get('album');
+const favOnly = new URLSearchParams(location.search).get('fav') === '1';
+document.querySelector('#favonly input').checked = favOnly;
+document.querySelector('#favonly input').onchange = e => {
+  const q = new URLSearchParams(location.search);
+  if (e.target.checked) q.set('fav', '1'); else q.delete('fav');
+  location.search = q.toString();
+};
+if (ALBUMS[albumKey] && window.PHOTOS) {
+  const inAlbum = new Set(ALBUMS[albumKey].photos);
+  window.PHOTOS = PHOTOS.filter(p => inAlbum.has(p.name));
+}
+// the Album menu: the albums (if any), then Only Favorites (once favorites have loaded)
+const albumMenu = document.getElementById('albummenu');
+function albumSummary() {
+  albumMenu.querySelector('summary').textContent = (ALBUMS[albumKey]?.title || 'All photos') + (favOnly ? ' \u00b7 Favorites' : '');
+}
+(() => {
+  const list = document.getElementById('albumlist');
+  // Signed in, the private photos offer Public: the public site, as a guest sees it. Its address
+  // carries the way back (?from=), which the public site then offers as Private.
+  const from = new URLSearchParams(location.search).get('from');
+  const site = location.pathname.startsWith('/private/')
+    ? { title: 'Public', tip: 'See the public photos, as a guest sees them', href: '/?from=' + encodeURIComponent(location.pathname) }
+    : from && from.startsWith('/private/') && !from.startsWith('//') ? { title: 'Private', tip: 'Back to your private photos', href: from } : null;
+  if (!Object.keys(ALBUMS).length && !site) return;
+  for (const [k, title] of Object.keys(ALBUMS).length ? [['', 'All photos'], ...Object.entries(ALBUMS).map(([k, a]) => [k, a.title])] : []) {
+    const b = Object.assign(document.createElement('button'), { textContent: title });
+    b.setAttribute('aria-current', k === (ALBUMS[albumKey] ? albumKey : ''));
+    b.onclick = () => {
+      const q = new URLSearchParams(location.search);
+      if (k) q.set('album', k); else q.delete('album');
+      location.search = q.toString();
+    };
+    list.append(b);
+  }
+  if (site) {
+    const b = Object.assign(document.createElement('button'), { textContent: site.title, title: site.tip, className: 'site' });
+    b.onclick = () => { location.href = site.href; };
+    list.append(b);
+  }
+  albumSummary();
+  albumMenu.hidden = false;
+})();
+// Phones and tablets (touch screens): a browser tab there gets far less memory, and a canvas at
+// most ~16.7 Mpx. Collages are drawn smaller there, from smaller copies of the photos.
+const LOW_MEM = matchMedia('(pointer: coarse)').matches;
+const W = LOW_MEM ? 2400 : 4000;      // flat: logical / export width
+const F = LOW_MEM ? 1024 : 2048;      // sphere: side of each cube face
+const PHOTO_MAX = 512;                // LOW_MEM: longest side of the copy of each photo kept for collages
+const BGS = ['#ffffff', '#111111', '#f4efe6', '#1d2a3a', '#6e2b2b', '#2f3d2f'];
+const PATTERNS = ['lattice', 'bigdiamond', 'bands', 'mixed'];
+
+function rng(seed) {                  // mulberry32
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const pick = (r, a) => a[Math.floor(r() * a.length)];
+const int = (r, lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+const newSeed = () => Math.floor(Math.random() * 1e9);
+
+// Each pattern returns {height, slots:[{cx, cy, d}]}; d = diamond diagonal.
+// Each pattern returns {height, slots:[{cx, cy, d}]}; d = diamond diagonal. N = how many photos to
+// show: each pattern sizes itself so about N tiles are (mostly) in view.
+const inView = (slots, H) => slots.filter(q => q.cx >= 0 && q.cx <= W && q.cy >= 0 && q.cy <= H).length;
+// the size parameter n in 1..80 whose in-view count is the smallest that reaches N (so every photo
+// gets a place), or the largest available if none does
+function closest(N, make) {
+  let best = null;
+  for (let n = 1; n <= 80; n++) {
+    const res = make(n), c = inView(res.slots, res.height);
+    const better = !best || (c >= N ? best.c < N || c < best.c : best.c < N && c > best.c);
+    if (better) best = { ...res, c };
+    if (c >= N && best.c >= N && c > best.c) break;
+  }
+  return best;
+}
+const patterns = {
+  lattice(r, N) {
+    const H = Math.round(W / pick(r, [1, 4/3, 3/2, 16/9, 4/5]));
+    return closest(N, n => ({ height: H, slots: latticeCells(W / n, H).map(c => ({ cx: c.x, cy: c.y, d: W / n })) }));
+  },
+  bigdiamond(r, N) {
+    const k = Math.max(1, Math.ceil(Math.sqrt(N))), m = W * 0.04, D = (W - 2 * m) / k, slots = [];
+    for (let a = 0; a < k; a++) for (let b = 0; b < k; b++)
+      slots.push({ cx: W / 2 + (a - b) * D / 2, cy: m + D / 2 + (a + b) * D / 2, d: D });
+    return { height: W, slots };
+  },
+  bands(r, N) {
+    // rows of corner-touching diamonds, odd rows nested between; more rows for more photos
+    const lo = Math.max(1, Math.ceil(N / 16)), rows = int(r, lo, Math.max(lo, Math.ceil(Math.sqrt(N))));
+    const n = Math.max(1, Math.ceil((N + Math.floor(rows / 2)) / rows));   // rows*n - rows/2 >= N
+    const m = W * 0.03, D = (W - 2 * m) / n, slots = [];
+    for (let row = 0; row < rows; row++) {
+      const odd = row % 2, cnt = odd ? n - 1 : n;
+      for (let i = 0; i < cnt; i++)
+        slots.push({ cx: m + D / 2 + (i + odd / 2) * D, cy: m + D / 2 + row * D / 2, d: D });
+    }
+    return { height: Math.round(2 * m + D + (rows - 1) * D / 2), slots };
+  },
+  mixed(r, N) {
+    const H = Math.round(W / pick(r, [1, 4/3, 3/2, 16/9])), p = 0.15 + r() * 0.35, seed = Math.floor(r() * 1e9);
+    return closest(N, n => {
+      const D = W / n, rr = rng(seed);
+      const cells = latticeCells(D, H), byKey = new Map(), used = new Set(), slots = [];
+      // diamond coords: a = (i+j)/2, b = (j-i)/2; a 2x2 block in (a,b) is one big diamond
+      for (const c of cells) byKey.set(`${(c.i + c.j) / 2},${(c.j - c.i) / 2}`, c);
+      for (const [k, c] of byKey) {
+        if (used.has(k)) continue;
+        const [a, b] = k.split(',').map(Number);
+        const block = [[a, b], [a + 1, b], [a, b + 1], [a + 1, b + 1]].map(x => x.join(','));
+        if (rr() < p && block.every(x => byKey.has(x) && !used.has(x))) {
+          block.forEach(x => used.add(x));
+          const cs = block.map(x => byKey.get(x));
+          slots.push({ cx: cs.reduce((s, q) => s + q.x, 0) / 4, cy: cs.reduce((s, q) => s + q.y, 0) / 4, d: 2 * D });
+        } else {
+          used.add(k);
+          slots.push({ cx: c.x, cy: c.y, d: D });
+        }
+      }
+      return { height: H, slots };
+    });
+  },
+};
+
+// lattice points (i*D/2, j*D/2), i+j even, whose diamond overlaps [0,W]x[0,H]
+function latticeCells(D, H) {
+  const cells = [];
+  for (let j = -1; j * D / 2 <= H + D / 2; j++)
+    for (let i = -1; i * D / 2 <= W + D / 2; i++)
+      if ((i + j) % 2 === 0) cells.push({ i, j, x: i * D / 2, y: j * D / 2 });
+  return cells;
+}
+
+// --- cube-sphere geometry ---
+// Faces of the cube [-1,1]^3 as [N, U, V]: normal, canvas-right, canvas-down.
+// U x V = -N, so each face reads unmirrored from outside.
+const FACES = [
+  [[0, 0, 1], [1, 0, 0], [0, -1, 0]],  [[1, 0, 0], [0, 0, -1], [0, -1, 0]],
+  [[0, 0, -1], [-1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, 0, 1], [0, -1, 0]],
+  [[0, 1, 0], [1, 0, 0], [0, 0, 1]],   [[0, -1, 0], [1, 0, 0], [0, 0, -1]],
+];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const add = (...vs) => [0, 1, 2].map(k => vs.reduce((s, v) => s + v[k], 0));
+const mul = (v, s) => v.map(x => x * s);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = v => mul(v, 1 / Math.hypot(...v));
+const toCube = (f, x, y) => { const [N, U, V] = FACES[f]; return add(N, mul(U, 2 * x / F - 1), mul(V, 2 * y / F - 1)); };
+const toPx = (f, P) => { const [, U, V] = FACES[f]; return [(dot(P, U) + 1) * F / 2, (dot(P, V) + 1) * F / 2]; };
+// unfold a point on face A into face B's plane, hinged on their shared edge (an isometry)
+const unfold = (P, A, B) => { const d = 1 - dot(P, FACES[B][0]); return add(P, mul(FACES[A][0], d), mul(FACES[B][0], d)); };
+// affine map from face A canvas px to face B canvas px (A, B adjacent): {a,b,c,d,e,f} like a 2D matrix
+function faceTransform(A, B) {
+  const m = (x, y) => toPx(B, unfold(toCube(A, x, y), A, B));
+  const [p0, p1, p2] = [m(0, 0), m(1, 0), m(0, 1)];
+  return { a: p1[0] - p0[0], b: p1[1] - p0[1], c: p2[0] - p0[0], d: p2[1] - p0[1], e: p0[0], f: p0[1] };
+}
+const FT = FACES.map((_, A) => FACES.map((_, B) => dot(FACES[A][0], FACES[B][0]) === 0 ? faceTransform(A, B) : null));
+
+// Diamond lattice on every face, n diamonds per edge. Cells on cube edges/corners are shared
+// between faces: keep one (its home face); draw() reaches neighbors by unfolding.
+function cubeSlots(r, N) {
+  // 12 n^2 + 2 tiles for n diamonds per face edge: pick n closest to N
+  let n = 1;
+  while (12 * n ** 2 + 2 < N) n++;   // smallest that fits every photo
+  const D = F / n, seen = new Set(), slots = [];
+  for (let f = 0; f < 6; f++)
+    for (let j = 0; j <= 2 * n; j++)
+      for (let i = 0; i <= 2 * n; i++) {
+        if ((i + j) % 2) continue;
+        const key = toCube(f, i * D / 2, j * D / 2).map(v => Math.round(v * 1e4)).join();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        slots.push({ face: f, cx: i * D / 2, cy: j * D / 2, d: D });
+      }
+  return slots;
+}
+
+// per face: its own tiles plus neighbors' tiles unfolded into its plane (clipped by the canvas)
+function facePlacements(tiles) {
+  return FACES.map((_, B) => tiles.flatMap(t => {
+    if (t.face === B) return [t];
+    const M = FT[t.face][B];
+    if (!M) return [];
+    const x = M.a * t.cx + M.c * t.cy + M.e, y = M.b * t.cx + M.d * t.cy + M.f;
+    if (Math.max(Math.abs(x - F / 2), Math.abs(y - F / 2)) > F / 2 + t.d) return [];
+    return [{ ...t, face: B, cx: x, cy: y, rot: t.rot + Math.round(Math.atan2(M.b, M.a) * 180 / Math.PI) }];
+  }));
+}
+
+// Scatter: n points evenly spread on the sphere (Fibonacci spiral), one equal-size diamond each,
+// kept upright towards +Y ("north"). size = diamond diagonal in radians, a bit over full coverage.
+function scatterSlots(r, N) {
+  const n = Math.max(4, N), golden = Math.PI * (3 - Math.sqrt(5)), slots = [];
+  const size = Math.sqrt(8 * Math.PI / n) * 1.15;
+  for (let k = 0; k < n; k++) {
+    const y = 1 - 2 * (k + 0.5) / n, rad = Math.sqrt(1 - y * y), th = k * golden;
+    slots.push({ dir: [rad * Math.cos(th), y, rad * Math.sin(th)], d: size });
+  }
+  return slots;
+}
+
+// kind: 'flat' | 'cube' (cube-sphere, 6 faces) | 'scatter'
+// Shapes for the Pattern view: whole diamonds only, filled row by row; when there are more places
+// than photos the last row is left partly empty (never repeating a photo).
+function rowsLayout(rowsOf, D, height) {
+  const slots = [];
+  rowsOf.forEach(row => row.forEach(([cx, cy]) => slots.push({ cx, cy, d: D, ordered: true })));
+  return { height: Math.round(height), slots };
+}
+const shapes = {
+  // rectangle of aspect A: rows of C and C-1 diamonds, nested; the smallest C that holds N
+  rect(N, A = 1.5) {
+    const H = W / A;
+    for (let C = 1; ; C++) {
+      const D = W / C, R = Math.max(1, Math.floor((H - D) / (D / 2)) + 1);
+      const count = Math.ceil(R / 2) * C + Math.floor(R / 2) * (C - 1);
+      if (count >= N || C > 200) {
+        const rows = [];
+        for (let k = 0; k < R; k++) {
+          const odd = k % 2, row = [];
+          for (let i = 0; i < C - odd; i++) row.push([D / 2 + (i + odd / 2) * D, D / 2 + k * D / 2]);
+          rows.push(row);
+        }
+        return rowsLayout(rows, D, (R + 1) * D / 2);
+      }
+    }
+  },
+  square(N) { return shapes.rect(N, 1); },
+  // triangle pointing up: row k holds k+1 diamonds; the smallest R with R(R+1)/2 >= N
+  tri(N) {
+    let R = 1;
+    while (R * (R + 1) / 2 < N) R++;
+    const D = W / R, rows = [];
+    for (let k = 0; k < R; k++) {
+      const row = [];
+      for (let i = 0; i <= k; i++) row.push([W / 2 + (i - k / 2) * D, D / 2 + k * D / 2]);
+      rows.push(row);
+    }
+    return rowsLayout(rows, D, (R + 1) * D / 2);
+  },
+  // big diamond: rows of 1, 2, ..., R, ..., 2, 1 diamonds; the smallest R with R*R >= N
+  diamond(N) {
+    let R = 1;
+    while (R * R < N) R++;
+    const D = W / R, rows = [];
+    for (let k = 0; k < 2 * R - 1; k++) {
+      const c = R - Math.abs(k - (R - 1)), row = [];
+      for (let i = 0; i < c; i++) row.push([W / 2 + (i - (c - 1) / 2) * D, D / 2 + k * D / 2]);
+      rows.push(row);
+    }
+    return rowsLayout(rows, D, R * D);
+  },
+};
+
+// Cube sphere with more places than photos: the empty places (where the background shows) are
+// grown as a few random blobs from random seeds, so on the globe and the maps they look like
+// oceans between continents of photos. Returns slot indexes, photo places first.
+function withOceans(slots, N, r) {
+  const E = slots.length - N;
+  const idx = slots.map((_, i) => i);
+  if (E <= 0) return idx;
+  const pos = slots.map(sl => norm(toCube(sl.face, sl.cx, sl.cy)));
+  const d2 = (a, b) => (pos[a][0] - pos[b][0]) ** 2 + (pos[a][1] - pos[b][1]) ** 2 + (pos[a][2] - pos[b][2]) ** 2;
+  const sea = new Set(), oceans = [];
+  for (let k = 0; k < Math.min(E, 1 + Math.floor(E / 8), 4); k++) {   // 1-4 oceans
+    let s0; do s0 = Math.floor(r() * slots.length); while (sea.has(s0));
+    sea.add(s0); oceans.push([s0]);
+  }
+  while (sea.size < E) {
+    // grow a random ocean from a random shore place to its nearest dry neighbor, slightly jittered
+    const o = oceans[Math.floor(r() * oceans.length)], from = o[Math.floor(r() * o.length)];
+    let best = -1, bd = Infinity;
+    for (const i of idx) {
+      if (sea.has(i)) continue;
+      const d = d2(from, i) * (1 + 0.6 * r());
+      if (d < bd) { bd = d; best = i; }
+    }
+    sea.add(best); o.push(best);
+  }
+  return [...idx.filter(i => !sea.has(i)), ...idx.filter(i => sea.has(i))];
+}
+
+function makeLayout(lseed, pseed, kind, N = PHOTOS.length) {
+  const r = rng(lseed);
+  let pattern = kind, height = F, slots;
+  N = Math.max(1, Math.min(N, usable().length));
+  // cube: room for N photos; places left over become oceans
+  if (kind === 'cube') slots = cubeSlots(r, N);
+  else if (kind === 'scatter') slots = scatterSlots(r, N);
+  else if (shapeEl.value !== 'classic') { pattern = shapeEl.value; ({ height, slots } = shapes[pattern](N)); }
+  else { pattern = pick(r, PATTERNS); ({ height, slots } = patterns[pattern](r, N)); }
+  const bg = pick(r, BGS), minSide = Math.min(...slots.map(s => s.d)) / Math.SQRT2;
+  const sphereKind = kind === 'cube' || kind === 'scatter';   // no edges to be cut off by
+  // photos: a random N of them, each used once. Places beyond N stay empty: shapes fill in reading
+  // order; otherwise fully visible places first, then the biggest.
+  const pr = rng(pseed);
+  const order = usable();   // the whole set (less photos that won't load): the seed alone decides
+  for (let i = order.length - 1; i > 0; i--) { const k = Math.floor(pr() * (i + 1)); [order[i], order[k]] = [order[k], order[i]]; }
+  const seen = q => q.cx >= 0 && q.cx <= W && q.cy >= 0 && q.cy <= height ? 1 : 0;
+  let idx = slots.map((_, i) => i);
+  if (kind === 'cube') idx = withOceans(slots, N, rng(lseed ^ 0x0cea4));
+  else if (!slots[0]?.ordered) idx.sort((x, y) => (sphereKind ? 0 : seen(slots[y]) - seen(slots[x])) || slots[y].d - slots[x].d);
+  const tiles = idx.slice(0, N).map((si, n) => {
+    const { ordered, ...s } = slots[si], ph = order[n];
+    return { name: ph.name, rot: ph.rot, ...(ph.focus ? { focus: ph.focus } : {}), ...(ph.size ? { size: ph.size } : {}), ...s };
+  });
+  if (kind === 'cube') return { pattern, cube: true, width: F, height: F, bg, minSide, tiles, faces: facePlacements(tiles) };
+  if (kind === 'scatter') return { pattern, scatter: true, bg, minSide, tiles };
+  return { pattern, width: W, height, bg, minSide, tiles };
+}
+
+// where the JPEGs live: next to the page by default, or wherever the build says (window.IMG_BASE)
+const IMG_BASE = window.IMG_BASE || 'img/';
+// One URL per photo, always loaded with CORS. The query only makes these URLs distinct from earlier
+// plain (non-CORS) loads a browser may still have cached; S3 and the private handler ignore it.
+const photoUrl = name => `${IMG_BASE}${name}.jpg?v=1`;   // not ?cors: S3 reads that as a bucket setting
+// the small copy (512px): for the grid and the collages; slides, details and downloads use photoUrl
+const smallUrl = name => `${IMG_BASE}sm/${name}.jpg?v=1`;
+const images = new Map();
+// Photos as Images, for drawing collages: only those a collage shows, loaded when it needs them
+// (the Photos grid and Slides don't), each once. A photo that won't load is left out of the
+// collages (another takes its place); the count shows.
+const loading = new Map(), failed = new Set();
+const usable = () => PHOTOS.filter(p => !failed.has(p.name));
+function loadImage(name) {
+  if (images.has(name) || failed.has(name)) return Promise.resolve();
+  if (!loading.has(name)) loading.set(name, new Promise(res => {
+    const im = new Image();
+    const done = () => { loading.delete(name); res(); };
+    // handlers off before shrink() empties src, which fires an error event (counted twice, as failed)
+    im.onload = () => { im.onload = im.onerror = null; images.set(name, LOW_MEM ? shrink(im) : im); done(); };
+    im.onerror = () => { failed.add(name); console.warn('photo did not load:', name); done(); };
+    im.crossOrigin = 'anonymous';             // images may come from another host (needs CORS there)
+    im.src = smallUrl(name);
+  }));
+  return loading.get(name);
+}
+// these photos, progress in the status line
+function loadImages(names) {
+  let n = 0;
+  const step = () => { $('info').textContent = `Loading photos ${++n}/${names.length}`; };
+  return Promise.all(names.map(name => loadImage(name).then(step)));
+}
+// a few photos not yet loaded, in the background (Live shuffle swaps them in)
+function prefetch(k) {
+  const todo = PHOTOS.filter(p => !images.has(p.name) && !failed.has(p.name) && !loading.has(p.name));
+  for (let i = 0; i < k && todo.length; i++) loadImage(todo.splice(Math.floor(Math.random() * todo.length), 1)[0].name);
+}
+// a copy of the image at most PHOTO_MAX on its longest side; the full-size image can then be freed
+function shrink(im) {
+  const k = Math.min(1, PHOTO_MAX / Math.max(im.naturalWidth, im.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  im.src = '';
+  return c;
+}
+const loadedNote = () => failed.size ? `${failed.size} photo${failed.size > 1 ? 's' : ''} couldn’t be loaded` : '';
+
+const canvas = document.getElementById('c');
+
+// Square source for a photo. Diagonal photos are square already. Upright photos: a square crop
+// centered (as far as it fits) on their focus point, its side `size` (default 1) times the shorter
+// side; they are shown level, through a diamond.
+const sources = new Map();
+function src(name) {
+  const im = images.get(name), focus = photoFocus[name];
+  if (!focus) return im;
+  if (!sources.has(name)) {
+    const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, side = Math.max(1, Math.round(Math.min(w, h) * (photoSize[name] || 1)));
+    const x0 = Math.min(Math.max(Math.round(focus[0] * w - side / 2), 0), w - side);
+    const y0 = Math.min(Math.max(Math.round(focus[1] * h - side / 2), 0), h - side);
+    const c = document.createElement('canvas'); c.width = c.height = Math.min(side, 1200);
+    c.getContext('2d').drawImage(im, x0, y0, side, side, 0, 0, c.width, c.height);
+    sources.set(name, c);
+  }
+  return sources.get(name);
+}
+const photoFocus = Object.fromEntries((window.PHOTOS || []).filter(p => p.focus).map(p => [p.name, p.focus]));
+const photoSize = Object.fromEntries((window.PHOTOS || []).filter(p => p.size).map(p => [p.name, p.size]));
+const white = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+white.getContext('2d').fillStyle = '#fff'; white.getContext('2d').fillRect(0, 0, 1, 1);
+// upright photo: level image in a (side*sqrt2)^2 canvas, masked by the feathered footprint square
+// turned 45 degrees (the diamond). Same footprint mask as a diagonal tile, so seams still blend.
+function windowTile(img, side, blend, sharp) {
+  const m = Math.ceil(side * Math.SQRT2), c = document.createElement('canvas');
+  c.width = c.height = m;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, m, m);
+  g.globalCompositeOperation = 'destination-in';
+  g.translate(m / 2, m / 2); g.rotate(Math.PI / 4);
+  g.drawImage(featheredTile(white, side, blend, sharp), -side / 2, -side / 2, side, side);
+  return c;
+}
+// a tile's drawable (centered, drawn rotated by t.rot) and its size
+function tileImage(t, side, blend, sharp, cache) {
+  const key = `${t.name}|${side}|${blend}|${sharp}`;
+  if (!cache.has(key)) cache.set(key, t.focus ? windowTile(src(t.name), side, blend, sharp) : featheredTile(src(t.name), side, blend, sharp));
+  return [cache.get(key), t.focus ? Math.ceil(side * Math.SQRT2) : side];
+}
+const faceCanvases = FACES.map(() => document.createElement('canvas'));
+// Weight across the seam, t in [0,1]. f(t) + f(1-t) = 1 keeps neighbors summing to 1;
+// sharp = 1 is a linear fade, larger values keep more of each photo and switch faster mid-seam.
+const curve = (t, sharp) => { const a = t ** sharp, b = (1 - t) ** sharp; return a / (a + b); };
+
+// Tile image enlarged by `blend` on every side, alpha ramping 0 -> 1 over 2*blend from its outer edge.
+// Neighbors share axes, so their ramps sum to 1 across a seam (partition of unity).
+function featheredTile(img, side, blend, sharp) {
+  const n = Math.ceil(side), c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0, n, n);
+  if (blend > 0) {
+    const f = Math.min(0.5, 2 * blend / n);
+    g.globalCompositeOperation = 'destination-in';   // multiplies alpha: x ramp * y ramp
+    for (const [x1, y1] of [[n, 0], [0, n]]) {
+      const grad = g.createLinearGradient(0, 0, x1, y1);
+      const STEPS = 24;
+      for (let i = 0; i <= STEPS; i++) {
+        const a = curve(i / STEPS, sharp);
+        grad.addColorStop(f * i / STEPS, `rgba(0,0,0,${a})`);
+        grad.addColorStop(1 - f * i / STEPS, `rgba(0,0,0,${a})`);
+      }
+      g.fillStyle = grad; g.fillRect(0, 0, n, n);
+    }
+  }
+  return c;
+}
+
+// k < 1: a smaller canvas for the same picture (live shuffle fades draw at reduced resolution)
+function drawTiles(cv, w, h, tiles, L, cache, k = 1) {
+  cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+  const ctx = cv.getContext('2d');
+  ctx.scale(k, k);
+  ctx.clearRect(0, 0, w, h);
+  // additive: alpha accumulates the weights, color the weighted sum -> normalized blend
+  ctx.globalCompositeOperation = 'lighter';
+  const now = performance.now();
+  const one = (t, alpha) => {
+    const [im, s] = tileImage(t, t.d / Math.SQRT2 + 2 * L.blend, L.blend, L.sharp, cache);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(t.cx, t.cy);
+    ctx.rotate(t.rot * Math.PI / 180);   // degrees clockwise
+    ctx.drawImage(im, -s / 2, -s / 2, s, s);
+    ctx.restore();
+  };
+  for (const t of tiles) {
+    // live shuffle cross-fade: the old photo at 1-a, the new at a (weights still sum to one tile).
+    // L.fadeOld (cube sphere): the old photo only; the new one fades in as a 3D overlay
+    const a = t.fade ? (L.fadeOld ? 0 : Math.min(1, (now - t.fade.t0) / t.fade.dur)) : 1;
+    if (a < 1) one({ ...t, ...t.fade.prev, rot: t.rot + t.fade.dRot }, 1 - a);
+    one(t, a);
+  }
+  // where weights sum < 1 (outer edges) the background shows through
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = L.bg; ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function draw(L) {
+  if (L.dice) return;   // drawn only as a solid
+  const cache = L.cache ||= new Map(), glass = L.border === 'glass', opts = glass ? { ...L, blend: 0 } : L;
+  glassScenes = []; L.owners = null;
+  // Stained glass: each photo is shrunk to fit inside its core (the border resizes photos rather
+  // than covering their edges); shard colors are sampled from a full-size rendering.
+  const fullSize = (w, h, ts) => { const c = document.createElement('canvas'); drawTiles(c, w, h, ts, opts, cache); return c; };
+  if (L.cube) {
+    const full = glass ? L.faces.map(ts => fullSize(F, F, ts)) : null;
+    L.faces.forEach((ts, i) => drawTiles(faceCanvases[i], F, F, glass ? shrinkToCore(ts, L.glass) : ts, opts, cache));
+    if (glass) glassCube(L, full);
+  } else if (L.scatter) {
+    if (glass) scatterGlass(L);
+    else if (L.map) scatterFade(L);                            // otherwise drawn as 3D tiles
+  } else {
+    drawTiles(canvas, L.width, L.height, glass ? shrinkToCore(L.tiles, L.glass) : L.tiles, opts, cache);
+    if (glass) {
+      const G = L.glass, P = (x, y) => [x / L.minSide, y / L.minSide, 0];
+      const full = fullSize(L.width, L.height, L.tiles);
+      glassScenes.push(glassScene(canvas, makeSeeds(full, L.tiles, G, rng(G.seed), P), latticeBand(L.tiles, G, P), G));
+    }
+  }
+  paintGlass(performance.now() / 1000);
+}
+
+// --- stained-glass borders ---
+// A band each side of every seam is cut into Voronoi shards. Each shard has two candidate colors,
+// the (blurred, saturated) colors of the two photos meeting there, and a brightness offset.
+// Static: it shows one of them. Animated: each shard drifts between its two colors and through its
+// brightness range, at its own speed and phase. The band's width can swell and shrink along the
+// seams, following a smooth wave field over the surface.
+let Delaunay = null, glassScenes = [];
+const loadDelaunay = async () => { ({ Delaunay } = await import('https://cdn.jsdelivr.net/npm/d3-delaunay@6.0.4/+esm')); };
+
+// wave in [-1, 1] over surface points measured in tile sides (two crossed sine waves)
+function waveField(G) {
+  const r = rng(G.seed ^ 0x2f6b4a1d), dir = () => norm([2 * r() - 1, 2 * r() - 1, 2 * r() - 1]);
+  const d1 = dir(), d2 = dir(), p1 = 2 * Math.PI * r(), p2 = 2 * Math.PI * r(), k = 2 * Math.PI / G.waveLen;
+  return P => (Math.sin(k * dot(d1, P) + p1) + Math.sin(0.77 * k * dot(d2, P) + p2)) / 1.4;   // peaks ~±1.4
+}
+// band half-width at a seam point; P = that point in tile-side units. Amplitudes over 100% pinch
+// the band to nothing in places (a bare seam) and balloon it elsewhere.
+const widthAt = (G, P) => Math.max(0, G.w * (1 + G.amp * G.wave(P)));
+
+const diamondPath = (ctx, cx, cy, hd) => {
+  ctx.moveTo(cx, cy - hd); ctx.lineTo(cx + hd, cy); ctx.lineTo(cx, cy + hd); ctx.lineTo(cx - hd, cy); ctx.closePath();
+};
+// tile containing (x, y), distance to its nearest edge and that edge's outward normal
+function edgeInfo(tiles, x, y) {
+  const t = tileAt(tiles, x, y);
+  if (!t) return null;
+  const dx = x - t.cx, dy = y - t.cy;
+  return { t, dist: (t.d / 2 - Math.abs(dx) - Math.abs(dy)) / Math.SQRT2, nx: (dx < 0 ? -1 : 1) / Math.SQRT2, ny: (dy < 0 ? -1 : 1) / Math.SQRT2 };
+}
+const saturate = m => { const gray = (m[0] + m[1] + m[2]) / 3; return m.map(v => gray + (v - gray) * 1.35); };
+// color sampler over a 1/8-size copy of the canvas (cheap blur); returns saturated [r, g, b]
+function sampler(cv) {
+  const k = 8, sw = Math.max(1, Math.round(cv.width / k)), sh = Math.max(1, Math.round(cv.height / k));
+  const c = document.createElement('canvas'); c.width = sw; c.height = sh;
+  const g = c.getContext('2d'); g.drawImage(cv, 0, 0, sw, sh);
+  const px = g.getImageData(0, 0, sw, sh).data;
+  return (x, y) => {
+    const cx = Math.min(sw - 1, Math.max(0, Math.round(x / k))), cy = Math.min(sh - 1, Math.max(0, Math.round(y / k)));
+    const rgb = [0, 0, 0];
+    let n = 0;
+    for (let yy = Math.max(0, cy - 1); yy <= Math.min(sh - 1, cy + 1); yy++)
+      for (let xx = Math.max(0, cx - 1); xx <= Math.min(sw - 1, cx + 1); xx++, n++)
+        for (let i = 0; i < 3; i++) rgb[i] += px[(yy * sw + xx) * 4 + i];
+    return saturate(rgb.map(v => v / n));
+  };
+}
+const shardLook = r => ({ side: r() < 0.5 ? 0 : 1, b0: 2 * r() - 1, ph1: 2 * Math.PI * r(), ph2: 2 * Math.PI * r(), w1: 0.6 + r(), w2: 0.6 + r() });
+// lattice: jittered-grid seeds inside the band; a = this side's color, b = the other side's
+// photos scaled down to their cores: core half-diagonal = d/2 - w*sqrt2 (base width; the width
+// wave can still pinch or widen the band around them)
+const shrinkToCore = (tiles, G) => tiles.map(t => ({ ...t, d: t.d * Math.max(0.05, 1 - 2 * Math.SQRT2 * G.w / t.d) }));
+// cv: full-size rendering to sample shard colors from
+function makeSeeds(cv, tiles, G, r, P) {
+  const sample = sampler(cv), seeds = [];
+  for (let y = 0; y < cv.height; y += G.shard)
+    for (let x = 0; x < cv.width; x += G.shard) {
+      const px = x + r() * G.shard, py = y + r() * G.shard, look = shardLook(r);
+      const e = edgeInfo(tiles, px, py);
+      if (!e) continue;
+      const qx = px + e.dist * e.nx, qy = py + e.dist * e.ny;   // nearest seam point
+      if (e.dist >= widthAt(G, P(qx, qy))) continue;
+      // other side: mirror across the seam
+      seeds.push({ x: px, y: py, a: sample(px, py), b: sample(px + 2 * e.dist * e.nx, py + 2 * e.dist * e.ny), ...look });
+    }
+  return seeds;
+}
+// lattice: core of each diamond, its edges pulled in by the local band width
+function corePolygon(t, G, P) {
+  const h = t.d / 2, L = h * Math.SQRT2, step = Math.max(4, L / 48), pts = [];
+  const V = [[t.cx, t.cy - h], [t.cx + h, t.cy], [t.cx, t.cy + h], [t.cx - h, t.cy]];
+  const N = [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => [x / Math.SQRT2, y / Math.SQRT2]);
+  for (let e = 0; e < 4; e++) {
+    const [A, B] = [V[e], V[(e + 1) % 4]], m = Math.ceil(L / step);
+    for (let i = 0; i <= m; i++) {
+      const u = i / m, qx = A[0] + (B[0] - A[0]) * u, qy = A[1] + (B[1] - A[1]) * u, w = widthAt(G, P(qx, qy));
+      if (u * L < w || (1 - u) * L < w) continue;              // past the core's corner
+      pts.push([qx - N[e][0] * w, qy - N[e][1] * w]);
+    }
+  }
+  return pts.length >= 3 ? pts : null;
+}
+function latticeBand(tiles, G, P) {
+  const band = new Path2D(), cores = new Path2D();
+  const poly = (path, pts) => { path.moveTo(...pts[0]); for (const q of pts.slice(1)) path.lineTo(...q); path.closePath(); };
+  for (const t of tiles) {                  // band = each diamond minus its core (even-odd)
+    diamondPath(band, t.cx, t.cy, t.d / 2);
+    const core = corePolygon(t, G, P);
+    if (core) { poly(band, core); poly(cores, core); }
+  }
+  return { band, cores };
+}
+// shard color at time t (seconds)
+function shardColor(s, t, G) {
+  let m = s.side, br = 1 + G.light * s.b0;
+  if (G.animate) {
+    const w = 2 * Math.PI * G.speed * t;
+    m = 0.5 + 0.5 * Math.sin(s.w1 * w + s.ph1);
+    br = 1 + G.light * Math.sin(s.w2 * w + s.ph2);
+  }
+  return `rgb(${[0, 1, 2].map(i => Math.round(Math.min(255, Math.max(0, (s.a[i] * (1 - m) + s.b[i] * m) * br)))).join(',')})`;
+}
+// Geometry is built once per layout; paintGlass() redraws the shards only (cheap enough to animate).
+// region: {band, cores} paths (lattice), or {mask, lineMask, scale} canvases (scatter: drawn
+// in F units onto a smaller canvas).
+function glassScene(cv, seeds, region, G) {
+  if (seeds.length < 3) return null;
+  const k = region.scale || 1, w = cv.width / k, h = cv.height / k, pad = 4 * G.shard;
+  const base = document.createElement('canvas');
+  base.width = cv.width; base.height = cv.height;
+  base.getContext('2d').drawImage(cv, 0, 0);
+  const vor = Delaunay.from(seeds, s => s.x, s => s.y).voronoi([-pad, -pad, w + pad, h + pad]);
+  const cells = seeds.map((_, i) => { const p = new Path2D(); vor.renderCell(i, p); return p; });
+  const lines = new Path2D(); vor.render(lines);
+  return { cv, base, seeds, cells, lines, G, ...region, k };
+}
+let layerCanvas = null;
+function paintGlass(t) {
+  try { paintShards(t); } finally { if (layout?.map && state.v === 'flat') projectMap(layout); }
+}
+function paintShards(t) {
+  for (const sc of glassScenes) {
+    if (!sc) continue;
+    const { cv, base, seeds, cells, lines, G, k } = sc, ctx = cv.getContext('2d');
+    ctx.drawImage(base, 0, 0);
+    const shards = g => {
+      seeds.forEach((s, i) => { g.fillStyle = shardColor(s.src || s, t, G); g.fill(cells[i]); });
+      g.lineWidth = G.line; g.strokeStyle = '#000'; g.lineJoin = 'round';
+      if (G.line > 0) g.stroke(lines);
+    };
+    if (sc.band) {
+      ctx.save(); ctx.clip(sc.band, 'evenodd'); shards(ctx); ctx.restore();
+      if (G.line > 0) ctx.stroke(sc.cores);   // leading around each photo's core
+    } else {
+      layerCanvas ||= document.createElement('canvas');
+      layerCanvas.width = cv.width; layerCanvas.height = cv.height;
+      const g = layerCanvas.getContext('2d');
+      g.setTransform(k, 0, 0, k, 0, 0); shards(g); g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = 'destination-in'; g.drawImage(sc.mask, 0, 0);
+      ctx.drawImage(layerCanvas, 0, 0);
+      if (G.line > 0) ctx.drawImage(sc.lineMask, 0, 0);
+    }
+  }
+}
+// unfold each face's seeds into its neighbors (sharing colors), so shards continue across edges
+function withNeighborSeeds(home, B, margin) {
+  const seeds = home[B].slice();
+  home.forEach((ss, A) => {
+    const M = FT[A][B];
+    if (!M) return;
+    for (const s of ss) {
+      const x = M.a * s.x + M.c * s.y + M.e, y = M.b * s.x + M.d * s.y + M.f;
+      if (x > -margin && x < F + margin && y > -margin && y < F + margin) seeds.push({ x, y, src: s.src || s });
+    }
+  });
+  return seeds;
+}
+// cube: seeds made per face; wave measured on the cube surface so it is continuous across edges
+function glassCube(L, full) {
+  const G = L.glass, r = rng(G.seed), P = f => (x, y) => mul(toCube(f, x, y), F / 2 / L.minSide);
+  const home = L.faces.map((ts, i) => makeSeeds(full[i], ts, G, r, P(i)));
+  L.faces.forEach((ts, B) => glassScenes.push(glassScene(faceCanvases[B], withNeighborSeeds(home, B, 4 * G.shard), latticeBand(ts, G, P(B)), G)));
+}
+
+// --- scatter + stained glass: rasterized onto the six cube faces ---
+// Each point of the sphere belongs to the tile it sits most centrally in (smallest normalized
+// distance from the tile center in the tile's own frame); seams are where two tiles tie.
+const SR = 1024;                            // face raster size for scatter glass (F units scaled)
+const photoPx = new Map();                  // name -> small ImageData for sampling
+function photoPixels(name) {
+  if (!photoPx.has(name)) {
+    const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d'); g.drawImage(src(name), 0, 0, n, n);
+    photoPx.set(name, { n, d: g.getImageData(0, 0, n, n).data });
+  }
+  return photoPx.get(name);
+}
+// Scatter tile frame. R, D, h: the footprint square (the diamond); IR, ID, hi: the image square.
+// Diagonal photos: the same. Upright photos: image level, footprint turned 45 degrees inside it.
+function tileFrame(t) {
+  const c = t.dir, e = norm(cross([0, 1, 0], c)), north = cross(c, e), th = t.rot * Math.PI / 180;
+  const IR = add(mul(e, Math.cos(th)), mul(north, -Math.sin(th))), ID = add(mul(e, -Math.sin(th)), mul(north, -Math.cos(th)));
+  const h = t.d / (2 * Math.SQRT2);
+  if (!t.focus) return { t, c, R: IR, D: ID, h, IR, ID, hi: h };
+  return { t, c, R: mul(add(IR, ID), Math.SQRT1_2), D: mul(add(ID, mul(IR, -1)), Math.SQRT1_2), h, IR, ID, hi: h * Math.SQRT2 };
+}
+const faceDir = (f, x, y) => {               // F-unit face coords -> unit direction (equi-angular)
+  const [N, U, V] = FACES[f], a = 2 * x / F - 1, b = 2 * y / F - 1;
+  return norm(add(N, mul(U, Math.tan(a * Math.PI / 4)), mul(V, Math.tan(b * Math.PI / 4))));
+};
+// tile-local position of direction p: [u, v] in [-1, 1] inside the photo, or null if behind
+function localUV(fr, p) {
+  const pc = dot(p, fr.c);
+  if (pc <= 0) return null;
+  return [Math.atan(dot(p, fr.R) / pc) / fr.h, Math.atan(dot(p, fr.D) / pc) / fr.h];
+}
+// position in the tile's image, [-1, 1] across it
+function imageUV(fr, p) {
+  const pc = dot(p, fr.c);
+  if (pc <= 0) return null;
+  return [Math.atan(dot(p, fr.IR) / pc) / fr.hi, Math.atan(dot(p, fr.ID) / pc) / fr.hi];
+}
+function photoColor(fr, uv, avg) {
+  const { n, d } = photoPixels(fr.t.name);
+  const x = Math.min(n - 1, Math.max(0, Math.floor((uv[0] + 1) / 2 * n))), y = Math.min(n - 1, Math.max(0, Math.floor((uv[1] + 1) / 2 * n)));
+  if (!avg) return [d[(y * n + x) * 4], d[(y * n + x) * 4 + 1], d[(y * n + x) * 4 + 2]];
+  const rgb = [0, 0, 0]; let m = 0;
+  for (let yy = Math.max(0, y - 4); yy <= Math.min(n - 1, y + 4); yy += 2)
+    for (let xx = Math.max(0, x - 4); xx <= Math.min(n - 1, x + 4); xx += 2, m++)
+      for (let i = 0; i < 3; i++) rgb[i] += d[(yy * n + xx) * 4 + i];
+  return saturate(rgb.map(v => v / m));
+}
+function scatterGlass(L) {
+  const G = L.glass, frames = L.tiles.map(tileFrame), side = 2 * frames[0].h;   // tile side, radians
+  const k = SR / F, B = 32, nb = SR / B, coreScale = Math.max(0.05, 1 - 2 * G.w);
+  const pxPerRad = F / (Math.PI / 2);                           // F units per radian at face center
+  // G.w etc. are fractions of a tile side here; convert the F-unit ones for seeds and lines
+  const Gf = { ...G, shard: Math.max(4, G.shardFrac * side * pxPerRad), line: G.lineFrac * side * pxPerRad };
+  L.owners = [];
+  const r = rng(G.seed), home = [];
+  const regions = FACES.map((_, f) => {
+    const img = new ImageData(SR, SR), mask = new ImageData(SR, SR), lineMask = new ImageData(SR, SR);
+    const owner = new Uint8Array(SR * SR).fill(255), second = new Uint8Array(SR * SR).fill(255);
+    const [N, U, V] = FACES[f], tanA = new Float64Array(SR);
+    for (let x = 0; x < SR; x++) tanA[x] = Math.tan((2 * (x + 0.5) / SR - 1) * Math.PI / 4);
+    // flat per-tile frames for the hot loop: c, R, D (9 numbers), 1/h
+    const fl = frames.map(fr => [...fr.c, ...fr.R, ...fr.D, 1 / fr.h]);
+    const p = [0, 0, 0];
+    for (let by = 0; by < nb; by++) for (let bx = 0; bx < nb; bx++) {
+      // candidate tiles for this block: angular distance from block center within reach
+      const pc = faceDir(f, (bx + 0.5) * B / k, (by + 0.5) * B / k);
+      const cand = frames.map((fr, j) => j).filter(j => Math.acos(Math.min(1, dot(pc, frames[j].c))) < frames[j].h * Math.SQRT2 * 1.6 + 0.08);
+      for (let y = by * B; y < (by + 1) * B; y++) for (let x = bx * B; x < (bx + 1) * B; x++) {
+        const ta = tanA[x], tb = tanA[y], i = y * SR + x;
+        p[0] = N[0] + U[0] * ta + V[0] * tb; p[1] = N[1] + U[1] * ta + V[1] * tb; p[2] = N[2] + U[2] * ta + V[2] * tb;
+        const len = Math.hypot(p[0], p[1], p[2]); p[0] /= len; p[1] /= len; p[2] /= len;
+        let d1 = Infinity, d2 = Infinity, i1 = -1, i2 = -1, u1 = 0, v1 = 0;
+        for (const j of cand) {
+          const q = fl[j], pc2 = p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+          if (pc2 <= 0) continue;
+          const u = Math.atan((p[0] * q[3] + p[1] * q[4] + p[2] * q[5]) / pc2) * q[9];
+          const v = Math.atan((p[0] * q[6] + p[1] * q[7] + p[2] * q[8]) / pc2) * q[9];
+          const d = Math.max(Math.abs(u), Math.abs(v));
+          if (d < d1) { d2 = d1; i2 = i1; d1 = d; i1 = j; u1 = u; v1 = v; }
+          else if (d < d2) { d2 = d; i2 = j; }
+        }
+        const o = i * 4;
+        if (i1 < 0) {                         // no tile anywhere near (rare): nearest by center
+          let best = -1;
+          frames.forEach((fr, j) => { const c = dot(p, fr.c); if (best < 0 || c > dot(p, frames[best].c)) best = j; });
+          i1 = best; d1 = 2;
+        }
+        if (frames[i1].t.focus || d1 === 2) { const uv = imageUV(frames[i1], p) || [0, 0]; u1 = uv[0]; v1 = uv[1]; }
+        owner[i] = i1; second[i] = i2 < 0 ? 255 : i2;
+        const { n, d } = photoPixels(frames[i1].t.name);
+        // photo shrunk to fit its core (scale = 1 - 2w of the tile side)
+        const su = u1 / coreScale, sv = v1 / coreScale;
+        const sx = Math.min(n - 1, Math.max(0, Math.floor((su + 1) / 2 * n))), sy = Math.min(n - 1, Math.max(0, Math.floor((sv + 1) / 2 * n)));
+        const so = (sy * n + sx) * 4;
+        img.data[o] = d[so]; img.data[o + 1] = d[so + 1]; img.data[o + 2] = d[so + 2]; img.data[o + 3] = 255;
+        const x2 = (d2 - d1) / 4, w = widthAt(G, [p[0] / side, p[1] / side, p[2] / side]);   // distance from seam, in tile sides
+        if (x2 < w || d1 > 1) mask.data[o + 3] = 255;          // gaps between tiles are glass too
+        else if (x2 < w + G.lineFrac) lineMask.data[o + 3] = 255;   // leading around the core
+      }
+    }
+    L.owners.push(owner);
+    const toCanvas = id => { const c = document.createElement('canvas'); c.width = c.height = SR; c.getContext('2d').putImageData(id, 0, 0); return c; };
+    const fc = faceCanvases[f]; fc.width = fc.height = SR; fc.getContext('2d').putImageData(img, 0, 0);
+    // seeds: jittered grid in F units, kept where the band is
+    const seeds = [];
+    for (let y = 0; y < F; y += Gf.shard) for (let x = 0; x < F; x += Gf.shard) {
+      const px = x + r() * Gf.shard, py = y + r() * Gf.shard, look = shardLook(r);
+      const i = Math.min(SR - 1, Math.floor(py * k)) * SR + Math.min(SR - 1, Math.floor(px * k));
+      if (!mask.data[i * 4 + 3]) continue;
+      const p = faceDir(f, px, py), fa = frames[owner[i]], fb = frames[second[i]] || fa;
+      seeds.push({ x: px, y: py, a: photoColor(fa, imageUV(fa, p), true), b: photoColor(fb, imageUV(fb, p) || imageUV(fa, p), true), ...look });
+    }
+    home.push(seeds);
+    return { mask: toCanvas(mask), lineMask: toCanvas(lineMask), scale: k };
+  });
+  FACES.forEach((_, f) => glassScenes.push(glassScene(faceCanvases[f], withNeighborSeeds(home, f, 4 * Gf.shard), regions[f], Gf)));
+}
+
+// --- map view: the sphere layout unrolled as a world map ---
+// Equirectangular (longitude and latitude straight to x and y) or Mercator (cut at 85 degrees),
+// computed pixel by pixel from the six cube-face images; a graticule shows the left and right
+// edges are the same meridian.
+const MAP_W = 2048, MERC_LAT = 85 * Math.PI / 180, MERC_Y = Math.log(Math.tan(Math.PI / 4 + MERC_LAT / 2));
+const mapHeight = kind => kind === 'mercator' ? Math.round(MAP_W * MERC_Y / Math.PI)
+  : kind === 'goode' ? Math.round(MAP_W * GOODE_Y / Math.PI) : MAP_W / 2;
+const latY = (kind, lat, h) => kind === 'mercator'
+  ? (MERC_Y - Math.log(Math.tan(Math.PI / 4 + lat / 2))) / (2 * MERC_Y) * h
+  : (Math.PI / 2 - lat) / Math.PI * h;
+// Goode homolosine, interrupted: sinusoidal below 40°44', Mollweide above; lobes (degrees) as in
+// the usual world map, north [lo, hi, central meridian] and south.
+const GOODE_LAT = 40.7368 * Math.PI / 180, GOODE_DY = 0.0528, GOODE_Y = Math.SQRT2 - GOODE_DY;
+const GOODE_LOBES = {
+  n: [[-180, -40, -100], [-40, 180, 30]],
+  s: [[-180, -100, -160], [-100, -20, -60], [-20, 80, 20], [80, 180, 140]],
+};
+const D2R = Math.PI / 180;
+function mollweideTheta(lat) {                  // solve 2t + sin 2t = pi sin(lat)
+  let t = lat;
+  for (let i = 0; i < 20; i++) { const f = 2 * t + Math.sin(2 * t) - Math.PI * Math.sin(lat); t -= f / (2 + 2 * Math.cos(2 * t)); if (Math.abs(f) < 1e-9) break; }
+  return t;
+}
+function goodeForward(lon, lat) {               // radians -> map units (x in [-pi, pi])
+  const lobe = (lat >= 0 ? GOODE_LOBES.n : GOODE_LOBES.s).find(([lo, hi]) => lon >= lo * D2R && lon <= hi * D2R);
+  const l0 = lobe[2] * D2R;
+  if (Math.abs(lat) <= GOODE_LAT) return [l0 + (lon - l0) * Math.cos(lat), lat];
+  const t = mollweideTheta(lat);
+  return [l0 + 2 * Math.SQRT2 / Math.PI * (lon - l0) * Math.cos(t), Math.SQRT2 * Math.sin(t) - GOODE_DY * Math.sign(lat)];
+}
+function goodeInverse(x, y) {                   // map units -> [lon, lat] or null outside the lobes
+  for (const [lo, hi, c] of y >= 0 ? GOODE_LOBES.n : GOODE_LOBES.s) {
+    const l0 = c * D2R;
+    let lon, lat;
+    if (Math.abs(y) <= GOODE_LAT) { lat = y; lon = l0 + (x - l0) / Math.cos(lat); }
+    else {
+      const yy = y + GOODE_DY * Math.sign(y);
+      if (Math.abs(yy) > Math.SQRT2) continue;
+      const t = Math.asin(yy / Math.SQRT2);
+      lat = Math.asin((2 * t + Math.sin(2 * t)) / Math.PI);
+      if (Math.abs(lat) <= GOODE_LAT) continue;
+      lon = l0 + Math.PI * (x - l0) / (2 * Math.SQRT2 * Math.cos(t));
+    }
+    if (lon >= lo * D2R && lon <= hi * D2R) return [lon, lat];
+  }
+  return null;
+}
+function mapDir(kind, x, y, w, h) {             // map pixel -> unit direction (lon 0 faces the viewer), or null
+  if (kind === 'goode') {
+    const ll = goodeInverse(x / w * 2 * Math.PI - Math.PI, GOODE_Y - y / h * 2 * GOODE_Y);
+    if (!ll) return null;
+    const [lon, lat] = ll;
+    return [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+  }
+  const lon = x / w * 2 * Math.PI - Math.PI;
+  const lat = kind === 'mercator' ? 2 * Math.atan(Math.exp(MERC_Y - y / h * 2 * MERC_Y)) - Math.PI / 2 : Math.PI / 2 - y / h * Math.PI;
+  return [Math.cos(lat) * Math.sin(lon), Math.sin(lat), Math.cos(lat) * Math.cos(lon)];
+}
+// direction -> [face, x, y] in face canvas pixels (equi-angular, as on the sphere)
+function dirFace(p, size) {
+  let f = 0, best = -Infinity;
+  FACES.forEach(([N], i) => { const v = dot(p, N); if (v > best) { best = v; f = i; } });
+  const [N, U, V] = FACES[f], pn = dot(p, N);
+  const a = Math.atan(dot(p, U) / pn) * 4 / Math.PI, b = Math.atan(dot(p, V) / pn) * 4 / Math.PI;
+  return [f, Math.min(size - 1, Math.max(0, Math.floor((a + 1) / 2 * size))), Math.min(size - 1, Math.max(0, Math.floor((b + 1) / 2 * size)))];
+}
+function tileAtDir(p) {
+  if (layout.cube) { const [f, x, y] = dirFace(p, F); return tileAt(layout.faces[f], x, y); }
+  let best = null, bd = Infinity;                // scatter: the tile it sits most centrally in
+  for (const t of layout.tiles) {
+    const uv = localUV(tileFrame(t), p);
+    if (uv) { const d = Math.max(Math.abs(uv[0]), Math.abs(uv[1])); if (d < bd) { bd = d; best = t; } }
+  }
+  return best;
+}
+// Cube net: the six faces untransformed, unfolded into a cross so neighboring edges touch:
+//        +Y
+//   -X   +Z   +X   -Z
+//        -Y
+const NET_S = 600, NET_POS = [[1, 1], [2, 1], [3, 1], [0, 1], [1, 0], [1, 2]];   // FACES order: [col, row]
+function netFace(x, y) {                        // net pixel -> [face, fx, fy] (0..1) or null
+  const c = Math.floor(x / NET_S), r = Math.floor(y / NET_S), f = NET_POS.findIndex(([a, b]) => a === c && b === r);
+  return f < 0 ? null : [f, x / NET_S - c, y / NET_S - r];
+}
+function drawNet() {
+  canvas.width = 4 * NET_S; canvas.height = 3 * NET_S;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  NET_POS.forEach(([c, r], f) => ctx.drawImage(faceCanvases[f], c * NET_S, r * NET_S, NET_S, NET_S));
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 1.5;   // fold lines
+  NET_POS.forEach(([c, r]) => ctx.strokeRect(c * NET_S, r * NET_S, NET_S, NET_S));
+}
+// The projection on the GPU (WebGL2): a fragment shader does mapDir + dirFace for every map pixel,
+// sampling the six face canvases as textures. Without WebGL2, the same in JavaScript, pixel by pixel.
+const MAP_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D f0, f1, f2, f3, f4, f5;
+uniform int kind;          // 0 equirectangular, 1 Mercator, 2 Goode
+uniform vec2 size;
+uniform float MERC_Y, GOODE_LAT, GOODE_DY, GOODE_Y;
+out vec4 o;
+const float PI = 3.141592653589793;
+const vec3 NL[2] = vec3[2](vec3(-180., -40., -100.), vec3(-40., 180., 30.));
+const vec3 SL[4] = vec3[4](vec3(-180., -100., -160.), vec3(-100., -20., -60.), vec3(-20., 80., 20.), vec3(80., 180., 140.));
+bool lobe(vec3 L, float x, float y, out vec2 ll) {
+  float l0 = radians(L.z), lon, lat;
+  if (abs(y) <= GOODE_LAT) { lat = y; lon = l0 + (x - l0) / cos(lat); }
+  else {
+    float yy = y + GOODE_DY * sign(y);
+    if (abs(yy) > sqrt(2.)) return false;
+    float t = asin(yy / sqrt(2.));
+    lat = asin(clamp((2. * t + sin(2. * t)) / PI, -1., 1.));
+    if (abs(lat) <= GOODE_LAT) return false;
+    lon = l0 + PI * (x - l0) / (2. * sqrt(2.) * cos(t));
+  }
+  ll = vec2(lon, lat);
+  return lon >= radians(L.x) && lon <= radians(L.y);
+}
+void main() {
+  float x = gl_FragCoord.x, y = size.y - gl_FragCoord.y, lon, lat;
+  if (kind == 2) {
+    float X = x / size.x * 2. * PI - PI, Y = GOODE_Y - y / size.y * 2. * GOODE_Y;
+    vec2 ll; bool ok = false;
+    if (Y >= 0.) { for (int i = 0; i < 2; i++) if (!ok && lobe(NL[i], X, Y, ll)) ok = true; }
+    else { for (int i = 0; i < 4; i++) if (!ok && lobe(SL[i], X, Y, ll)) ok = true; }
+    if (!ok) { o = vec4(0.); return; }     // outside the lobes: transparent
+    lon = ll.x; lat = ll.y;
+  } else {
+    lon = x / size.x * 2. * PI - PI;
+    lat = kind == 1 ? 2. * atan(exp(MERC_Y - y / size.y * 2. * MERC_Y)) - PI / 2. : PI / 2. - y / size.y * PI;
+  }
+  vec3 p = vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)), q = abs(p);
+  // the face (as FACES): normal N, canvas-right U, canvas-down V
+  int f; vec3 N, U, V;
+  if (q.z >= q.x && q.z >= q.y) { if (p.z > 0.) { f = 0; N = vec3(0, 0, 1); U = vec3(1, 0, 0); } else { f = 2; N = vec3(0, 0, -1); U = vec3(-1, 0, 0); } V = vec3(0, -1, 0); }
+  else if (q.x >= q.y) { if (p.x > 0.) { f = 1; N = vec3(1, 0, 0); U = vec3(0, 0, -1); } else { f = 3; N = vec3(-1, 0, 0); U = vec3(0, 0, 1); } V = vec3(0, -1, 0); }
+  else if (p.y > 0.) { f = 4; N = vec3(0, 1, 0); U = vec3(1, 0, 0); V = vec3(0, 0, 1); }
+  else { f = 5; N = vec3(0, -1, 0); U = vec3(1, 0, 0); V = vec3(0, 0, -1); }
+  float pn = dot(p, N);
+  vec2 uv = (vec2(atan(dot(p, U) / pn), atan(dot(p, V) / pn)) * 4. / PI + 1.) / 2.;   // equi-angular
+  vec4 c = f == 0 ? texture(f0, uv) : f == 1 ? texture(f1, uv) : f == 2 ? texture(f2, uv)
+         : f == 3 ? texture(f3, uv) : f == 4 ? texture(f4, uv) : texture(f5, uv);
+  o = vec4(c.rgb, 1.);
+}`;
+let gpuMap;   // { cv, gl, prog, texs }, or false where WebGL2 isn't available
+function mapProjector() {
+  if (gpuMap !== undefined) return gpuMap;
+  try {
+    const cv = document.createElement('canvas'), gl = cv.getContext('webgl2', { preserveDrawingBuffer: true });
+    if (!gl) return gpuMap = false;
+    const shader = (type, src) => {
+      const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      return sh;
+    };
+    const prog = gl.createProgram();
+    // one triangle covering the whole canvas
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, `#version 300 es
+void main() { vec2 p = vec2(float((gl_VertexID & 1) << 2), float((gl_VertexID & 2) << 1)) - 1.; gl_Position = vec4(p, 0, 1); }`));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, MAP_FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+    gl.useProgram(prog);
+    const texs = FACES.map((_, i) => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.uniform1i(gl.getUniformLocation(prog, 'f' + i), i);
+      return t;
+    });
+    const u = n => gl.getUniformLocation(prog, n);
+    gl.uniform1f(u('MERC_Y'), MERC_Y); gl.uniform1f(u('GOODE_LAT'), GOODE_LAT);
+    gl.uniform1f(u('GOODE_DY'), GOODE_DY); gl.uniform1f(u('GOODE_Y'), GOODE_Y);
+    return gpuMap = { cv, gl, texs, kind: u('kind'), size: u('size') };
+  } catch (e) {
+    console.warn('map projection on the GPU unavailable:', e.message);
+    return gpuMap = false;
+  }
+}
+// project the face canvases into a w x h map on ctx's canvas
+function projectPixels(L, ctx, w, h) {
+  const P = mapProjector();
+  if (P) {
+    const { cv, gl } = P;
+    cv.width = w; cv.height = h;
+    gl.viewport(0, 0, w, h);
+    faceCanvases.forEach((c, i) => {
+      gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, P.texs[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    });
+    gl.uniform1i(P.kind, { equirect: 0, mercator: 1, goode: 2 }[L.map]);
+    gl.uniform2f(P.size, w, h);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    ctx.drawImage(cv, 0, 0);
+    return;
+  }
+  const out = new ImageData(w, h);
+  const faces = faceCanvases.map(c => ({ n: c.width, d: c.getContext('2d').getImageData(0, 0, c.width, c.height).data }));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dir = mapDir(L.map, x + 0.5, y + 0.5, w, h);
+    if (!dir) continue;                           // outside an interrupted map's lobes: transparent
+    const [f, fx, fy] = dirFace(dir, faces[0].n);
+    const { n, d } = faces[f], si = (fy * n + fx) * 4, o = (y * w + x) * 4;
+    out.data[o] = d[si]; out.data[o + 1] = d[si + 1]; out.data[o + 2] = d[si + 2]; out.data[o + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+}
+function projectMap(L) {
+  if (L.map === 'net') return drawNet();
+  const w = MAP_W, h = mapHeight(L.map);
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  projectPixels(L, ctx, w, h);
+  if (L.map === 'goode') return goodeGraticule(ctx, w, h);
+  // graticule every 30 degrees; equator and the 0 meridian a little stronger
+  ctx.save();
+  ctx.lineWidth = 1.5; ctx.font = '22px system-ui, sans-serif'; ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for (let lon = -180; lon <= 180; lon += 30) {
+    const x = (lon + 180) / 360 * w;
+    ctx.strokeStyle = lon === 0 ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.3)';
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+  for (let lat = -60; lat <= 60; lat += 30) {
+    const y = latY(L.map, lat * Math.PI / 180, h);
+    ctx.strokeStyle = lat === 0 ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.3)';
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    if (lat) ctx.fillText(`${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`, 8, y - 6);
+  }
+  // the left and right edges are the same meridian
+  ctx.fillStyle = 'rgba(0,0,0,.55)';
+  ctx.fillRect(0, h / 2 - 18, 120, 36); ctx.fillRect(w - 120, h / 2 - 18, 120, 36);
+  ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left'; ctx.fillText('180° ⇢', 10, h / 2);
+  ctx.textAlign = 'right'; ctx.fillText('⇠ 180°', w - 10, h / 2);
+  ctx.restore();
+}
+
+// graticule on the Goode lobes: meridians and parallels every 30 degrees, drawn through the projection
+function goodeGraticule(ctx, w, h) {
+  const px = ([x, y]) => [(x + Math.PI) / (2 * Math.PI) * w, (GOODE_Y - y) / (2 * GOODE_Y) * h];
+  const line = (pts, strong) => {
+    ctx.strokeStyle = strong ? 'rgba(255,255,255,.6)' : 'rgba(255,255,255,.3)';
+    ctx.beginPath(); pts.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](...px(q))); ctx.stroke();
+  };
+  ctx.save(); ctx.lineWidth = 1.5;
+  for (let lat = -60; lat <= 60; lat += 30) {
+    // a parallel breaks at each lobe edge of its hemisphere
+    for (const [lo, hi] of lat >= 0 ? GOODE_LOBES.n : GOODE_LOBES.s) {
+      const pts = [];
+      for (let lon = lo; lon <= hi; lon += 2) pts.push(goodeForward(Math.min(lon, hi - 1e-6) * D2R, lat * D2R));
+      line(pts, lat === 0);
+    }
+  }
+  for (let lon = -180; lon <= 180; lon += 30) {
+    for (const sign of [1, -1]) {               // each hemisphere separately (lobes differ)
+      const pts = [];
+      for (let lat = 0; lat <= 90; lat += 1) {
+        const l = Math.max(-180 + 1e-6, Math.min(180 - 1e-6, lon));
+        pts.push(goodeForward(l * D2R, sign * Math.min(lat, 89.9) * D2R));
+      }
+      line(pts, lon === 0);
+    }
+  }
+  ctx.restore();
+}
+
+// Scatter with fade, flattened for the map: per pixel the feathered tiles blended by weight, as the
+// 3D view does it, over very blurred tile color where they don't reach.
+function scatterFade(L) {
+  const frames = L.tiles.map(tileFrame), bwf = bwEl.value / 100, sharp = L.sharp, grow = 1 + 2 * bwf;
+  const R = 512, B = 32, nb = R / B;               // a face spans ~512 map pixels: enough
+  // feather: ramp over 4*bwf half-sides inward from the enlarged edge (as featheredTile)
+  const ramp = a => bwf > 0 ? curve(Math.min(1, Math.max(0, (grow - Math.abs(a)) / (4 * bwf))), sharp) : (Math.abs(a) <= 1 ? 1 : 0);
+  FACES.forEach((_, f) => {
+    const img = new ImageData(R, R);
+    for (let by = 0; by < nb; by++) for (let bx = 0; bx < nb; bx++) {
+      const pc = faceDir(f, (bx + 0.5) * B * F / R, (by + 0.5) * B * F / R);
+      const cand = frames.filter(fr => Math.acos(Math.min(1, dot(pc, fr.c))) < fr.h * Math.SQRT2 * grow * 1.6 + 0.12);
+      for (let y = by * B; y < (by + 1) * B; y++) for (let x = bx * B; x < (bx + 1) * B; x++) {
+        const p = faceDir(f, (x + 0.5) * F / R, (y + 0.5) * F / R);
+        let sw = 0, best = null, bd = Infinity;
+        const rgb = [0, 0, 0];
+        for (const fr of cand) {
+          const uv = localUV(fr, p);
+          if (!uv) continue;
+          const d = Math.max(Math.abs(uv[0]), Math.abs(uv[1]));
+          if (d < bd) { bd = d; best = fr; }
+          if (d > grow) continue;
+          const w = ramp(uv[0]) * ramp(uv[1]);
+          if (!w) continue;
+          const c = photoColor(fr, imageUV(fr, p).map(v => v / grow));
+          for (let i = 0; i < 3; i++) rgb[i] += w * c[i];
+          sw += w;
+        }
+        const o = (y * R + x) * 4, a = Math.min(1, sw);
+        const under = a < 1 && best ? photoColor(best, imageUV(best, p).map(v => Math.max(-1, Math.min(1, v / grow))), true) : [0, 0, 0];
+        for (let i = 0; i < 3; i++) img.data[o + i] = (sw ? rgb[i] / sw : 0) * a + under[i] * (1 - a);
+        img.data[o + 3] = 255;
+      }
+    }
+    const fc = faceCanvases[f]; fc.width = fc.height = R; fc.getContext('2d').putImageData(img, 0, 0);
+  });
+}
+
+// animation: repaint shards on a timer while "Animate" is on (sphere faces less often: each
+// repaint re-uploads six textures)
+let ticking = false, lastPaint = 0;
+const onFaces = () => layout.cube || layout.scatter;
+const animating = () => layout?.border === 'glass' && layout.glass.animate && glassScenes.some(Boolean) && (!onFaces() || state.v === 'sphere' || !!layout.map);
+function tick(now) {
+  if (!animating()) { ticking = false; return; }
+  requestAnimationFrame(tick);
+  if (now - lastPaint < (layout.map ? 250 : onFaces() ? 120 : 50)) return;
+  lastPaint = now;
+  paintGlass(now / 1000);
+  if (onFaces()) sphere?.touch();
+}
+function kick() { if (!ticking && animating()) { ticking = true; requestAnimationFrame(tick); } }
+
+// the photo whose diamond contains (x, y); diamonds are always axis-aligned (rot is 45 mod 90)
+function tileAt(tiles, x, y) {
+  let best = null, bestD = 1;
+  for (const t of tiles) {
+    const d = (Math.abs(x - t.cx) + Math.abs(y - t.cy)) / (t.d / 2);
+    if (d <= bestD) { best = t; bestD = d; }
+  }
+  return best;
+}
+// show the clicked photo in the side panel, turned upright by its manifest rotation (a diamond)
+const photoRot = Object.fromEntries((window.PHOTOS || []).map(p => [p.name, p.rot]));
+const photoMeta = Object.fromEntries((window.PHOTOS || []).map(p => [p.name, p.meta || {}]));
+let panelPhoto = null, favorites = null;   // favorites: Set from the server, null if unavailable
+function openPhoto(t) {
+  if (!t) return;
+  const img = document.getElementById('pimg'), name = document.getElementById('pname');
+  panelPhoto = t.name;
+  img.src = photoUrl(t.name);
+  img.style.transform = `rotate(${photoRot[t.name]}deg)`;
+  img.onload = refitPanel;
+  name.textContent = t.name; name.href = img.src;
+  showMeta(photoMeta[t.name]);
+  showHeart();
+  setPanel(true);
+}
+// summary (place, date, copyright); the expand button shows every detail
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function takenDate(t) {   // "2026-06-10 22:27:25 +02:00" -> "June 10, 2026", as the camera recorded it
+  const d = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || '');
+  return d && `${MONTHS[d[2] - 1]} ${+d[3]}, ${d[1]}`;
+}
+const copyright = m => `© ${m.taken ? m.taken.slice(0, 4) + ' ' : ''}Carlton Schuyler. All rights reserved.`;
+document.getElementById('pmore').onclick = e => {
+  const b = e.currentTarget, open = b.getAttribute('aria-expanded') !== 'true';
+  b.setAttribute('aria-expanded', open);   // the chevron turns (CSS)
+  b.title = open ? 'Fewer details' : 'All details';
+  document.getElementById('pmeta').hidden = !open;
+};
+function showMeta(m) {
+  document.getElementById('psumtext').replaceChildren(...[[m.place, 'place'], [takenDate(m.taken)], ['Copyright ' + copyright(m), 'copy']]
+    .filter(([t]) => t).map(([t, c]) => Object.assign(document.createElement('div'), { textContent: t, className: c || '' })));
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const rows = [
+    ['Taken', m.taken],
+    ['Place', m.place],
+    ['Location', m.lat != null && [`${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}`,
+      `https://www.google.com/maps?q=${m.lat},${m.lon}`]],
+    ['Accuracy', m.accuracy != null && `±${m.accuracy} m`],
+    ['Altitude', m.altitude != null && `${m.altitude} m`],
+    ['Facing', m.bearing != null && `${m.bearing}° ${dirs[Math.round(m.bearing / 45) % 8]}`],
+    ['Camera', m.camera], ['Lens', m.lens],
+    ['Focal length', m.focal35 && `${m.focal35} mm (35 mm equiv.)`],
+    ['Exposure', [m.aperture, m.exposure, m.iso && `ISO ${m.iso}`].filter(Boolean).join(' · ')],
+    ['Copyright', copyright(m)],
+  ];
+  const dl = document.getElementById('pmeta');
+  dl.replaceChildren();
+  for (const [k, v] of rows) {
+    if (!v) continue;
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k;
+    if (Array.isArray(v)) {
+      const a = Object.assign(document.createElement('a'), { href: v[1], target: '_blank', rel: 'noopener', textContent: v[0] });
+      dd.append(a);
+    } else dd.textContent = v;
+    dl.append(dt, dd);
+  }
+}
+// favorites live on the server (in memory for now); the heart hides if the API isn't there
+// one heart in the details panel, one on the slides (for the slide shown)
+function showHeart() {
+  setHeart(document.getElementById('pfav'), panelPhoto);
+  setHeart(document.querySelector('#slides .sfav'), slideOrder[slideIdx]?.name);
+}
+function setHeart(b, name) {
+  b.hidden = !favorites || !name;
+  const on = !!favorites?.has(name);
+  b.setAttribute('aria-pressed', on);
+  b.title = on ? 'Un-Favorite' : 'Favorite';
+}
+async function toggleFavorite(name) {
+  if (!favorites || !name) return;
+  const r = await fetch('api/favorites', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, favorite: !favorites.has(name) }) });
+  if (r.ok) { favorites = new Set(await r.json()); showHeart(); }
+}
+const favoritesLoaded = fetch('api/favorites').then(r => r.ok ? r.json() : Promise.reject())
+  .then(list => { favorites = new Set(list); showHeart(); document.getElementById('favonly').hidden = false; albumSummary(); albumMenu.hidden = false; }, () => {});
+document.getElementById('pfav').onclick = () => toggleFavorite(panelPhoto);
+document.querySelector('#slides .sfav').onclick = e => { e.stopPropagation(); toggleFavorite(slideOrder[slideIdx]?.name); e.currentTarget.blur(); };
+function setPanel(open) {
+  document.body.classList.toggle('panel', open);
+  sphere?.resize();
+  refitPanel();
+}
+// Panel (bar + photo + metadata) as tall as the presentation beside it. The photo is shown whole:
+// level photos in their own aspect; diagonal ones turned upright, so their square becomes a diamond
+// whose bounding box must fit.
+function fitPanel() {
+  if (!document.body.classList.contains('panel')) return;
+  const panel = document.getElementById('panel'), frame = panel.querySelector('.frame'), img = document.getElementById('pimg');
+  const fw = frame.clientWidth, fh = frame.clientHeight, nw = img.naturalWidth, nh = img.naturalHeight;
+  if (!nw || !nh) return;
+  if (photoFocus[panelPhoto]) {
+    const k = Math.min(fw / nw, fh / nh);
+    img.style.width = nw * k + 'px'; img.style.height = nh * k + 'px';
+  } else {
+    const side = Math.min(fw, fh) / Math.SQRT2;
+    img.style.width = img.style.height = side + 'px';
+  }
+}
+// after layout settles (two frames), in case the panel was still growing when the photo loaded
+const refitPanel = () => requestAnimationFrame(() => requestAnimationFrame(fitPanel));
+window.addEventListener('resize', fitPanel);
+// the presentation can change size after the panel opens (a map is drawn, the drawer opens): follow it
+{ const ro = new ResizeObserver(() => refitPanel()); ro.observe(document.querySelector('#panel .frame')); ro.observe(document.getElementById('panel')); }
+document.getElementById('pclose').onclick = () => setPanel(false);
+
+// full screen hides the controls; Esc (which also leaves browser full screen) brings them back.
+// browser: also ask the browser for full screen (the full screen buttons do; a tap on an empty spot doesn't)
+function setFull(on, browser = true) {
+  document.body.classList.toggle('full', on);
+  if (on && browser && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  requestAnimationFrame(() => { sphere?.resize(); fitPanel(); });
+}
+// a tap on an empty spot (not on a photo or a control) hides or shows the controls
+function toggleControls() {
+  if (document.body.classList.contains('panel') && matchMedia('(max-width: 700px)').matches) return;   // details sheet is up
+  setFull(!document.body.classList.contains('full'), false);
+}
+document.getElementById('showctl').onclick = () => setFull(false);
+document.getElementById('zoomin').onclick = () => sphere?.zoom(0.8);
+document.getElementById('zoomout').onclick = () => sphere?.zoom(1.25);
+{ // empty spots: the page around the view, the grid's gaps, the slides' strip under the photo
+  let menuOpen = false;   // a tap that only closes an open menu doesn't also toggle
+  document.addEventListener('pointerdown', () => { menuOpen = !!document.querySelector('details.menu[open]'); }, true);
+  document.addEventListener('click', e => {
+    if (!menuOpen && e.target.matches('body, main, #stage, #thumbs, #slides, #playbar')) toggleControls();
+  });
+}
+document.getElementById('full').onclick = () => setFull(true);
+document.querySelector('#slides .fullbtn').onclick = e => { e.stopPropagation(); setFull(true); };
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('full')) setFull(false); });
+// sphere auto-rotation: play / stop button under the sphere
+let autoRotate = true;
+document.getElementById('play').onclick = e => {
+  autoRotate = !autoRotate;
+  const b = e.currentTarget;
+  b.innerHTML = autoRotate ? '&#9208;' : '&#9654;';
+  b.title = autoRotate ? 'Stop rotating' : 'Rotate';
+  b.setAttribute('aria-pressed', autoRotate);
+};
+canvas.addEventListener('click', e => {
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * canvas.width / r.width, y = (e.clientY - r.top) * canvas.height / r.height;
+  if (layout.map === 'net') {
+    const nf = netFace(x, y);
+    if (nf) openPhoto(tileAtDir(faceDir(nf[0], nf[1] * F, nf[2] * F))); else toggleControls();
+    return;
+  }
+  if (layout.map) { const d = mapDir(layout.map, x, y, canvas.width, canvas.height); if (d) openPhoto(tileAtDir(d)); else toggleControls(); return; }
+  const t = tileAt(layout.tiles, x * layout.width / canvas.width, y * layout.width / canvas.width);   // canvas may be reduced mid-fade
+  if (t) openPhoto(t); else toggleControls();
+});
+
+// --- slides: one photo at a time, in the order taken; Slideshow advances with a slow pan ---
+let SLIDE_MS = 8000;   // time per photo while the slideshow plays (speed slider)
+// photo order shared by thumbnails and slides: by date taken, or shuffled with a seed (in the address)
+const dateOrder = (window.PHOTOS || []).slice().sort((a, b) => (a.meta?.taken || '').localeCompare(b.meta?.taken || ''));
+let slideOrder = dateOrder, orderSeed = 0;
+function setOrder(seed) {
+  orderSeed = seed || 0;
+  slideOrder = dateOrder.slice();
+  if (orderSeed) {
+    const r = rng(orderSeed);
+    for (let i = slideOrder.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [slideOrder[i], slideOrder[k]] = [slideOrder[k], slideOrder[i]]; }
+  }
+  document.body.classList.toggle('shuffled', !!orderSeed);
+}
+const orderParam = () => orderSeed ? `&o=${orderSeed}` : '';
+function renderThumbs() {
+  const grid = document.getElementById('thumbs');
+  grid.replaceChildren(...slideOrder.map((ph, i) => {
+    const cell = document.createElement('div'), img = document.createElement('img');
+    cell.className = 'thumb'; cell.title = ph.name;
+    // every photo request is a CORS one: S3 doesn't vary its cached answer by Origin, so a plain
+    // load cached first would block the collage views' CORS loads of the same photo
+    img.crossOrigin = 'anonymous';
+    img.loading = 'lazy'; img.alt = ph.name; img.src = smallUrl(ph.name);
+    if (ph.focus) img.className = 'level';
+    else { img.className = 'diag'; img.style.transform = `rotate(${ph.rot}deg)`; }
+    cell.append(img);
+    // details on the right, as in the collage views; Slides then starts from this photo
+    cell.onclick = () => { slideIdx = i; openPhoto({ name: ph.name }); };
+    return cell;
+  }));
+  history.replaceState(null, '', '#v=thumbs' + orderParam());
+}
+// new order (or back to by date) for the grid and the slides; the slides restart from the first
+const reorder = seed => { setOrder(seed); slideIdx = 0; if (state?.v === 'slides') showSlide(0); else renderThumbs(); };
+document.getElementById('tshuffle').onclick = () => reorder(newSeed());
+document.getElementById('tdate').onclick = () => reorder(0);
+let slideIdx = 0, slideLayer = 0, slideTimer = null;
+const transEl = document.getElementById('trans');
+// slide state in the address: only what differs from the defaults
+const slidesHash = () => history.replaceState(null, '', `#v=slides&i=${slideIdx}` + orderParam() + (SLIDE_MS === 8000 ? '' : `&s=${SLIDE_MS / 1000}`) + (transEl.value === 'slide' ? '' : `&t=${transEl.value}`)
+  + (document.getElementById('slides').classList.contains('captions') ? '' : '&c=0'));
+// place and date: shown unless turned off
+function setCaptions(on) {
+  document.getElementById('slides').classList.toggle('captions', on);
+  document.getElementById('capbtn').setAttribute('aria-pressed', on);
+  if (state?.v === 'slides') sizeSlide(document.querySelectorAll('#slides .slide img')[slideLayer], slideOrder[slideIdx]);
+}
+document.getElementById('capbtn').onclick = e => {
+  e.stopPropagation();
+  setCaptions(!document.getElementById('slides').classList.contains('captions'));
+  slidesHash(); e.currentTarget.blur();
+};
+const speedEl = document.getElementById('sspeed');
+function setSpeed(sec) {
+  SLIDE_MS = sec * 1000; speedEl.value = sec;
+  document.getElementById('sspeedv').textContent = sec + ' s';
+}
+setSpeed(8);
+speedEl.addEventListener('click', e => e.stopPropagation());
+speedEl.oninput = () => {
+  setSpeed(+speedEl.value);
+  if (slideTimer) setSlideshow(true, false);     // restart the timer at the new pace
+};
+speedEl.onchange = () => { slidesHash(); speedEl.blur(); };   // let the arrow keys go back to the slides
+transEl.onchange = () => {
+  slidesHash();
+  transEl.blur();   // give the arrow keys back to the slides (a focused menu would take them)
+};
+transEl.addEventListener('click', e => e.stopPropagation());
+// dir: +1 next, -1 previous, 0 no animation. Transition (menu): 'slide' moves the photos sideways
+// (default); 'fade' cross-fades, slowly panning while the slideshow plays.
+let slideDone = null;
+// the old photo fades out while the new one fades in (a bit quicker, so where their shapes differ
+// the old one is gone by the time the new one is solid)
+const fadeOut = el => { el.style.transition = 'opacity .9s ease-in'; el.style.opacity = 0; };
+function showSlide(i, dir = 0) {
+  const n = slideOrder.length;
+  if (!n) return;
+  slideIdx = ((i % n) + n) % n;
+  const ph = slideOrder[slideIdx], box = document.getElementById('slides');
+  const layers = box.querySelectorAll('.slide');
+  clearTimeout(slideDone);
+  resetZoom();
+  slideLayer ^= 1;
+  const cur = layers[slideLayer], prev = layers[slideLayer ^ 1], img = cur.querySelector('img');
+  img.src = photoUrl(ph.name);
+  img.classList.toggle('level', !!ph.focus);
+  sizeSlide(img, ph);
+  const set = (el, transition, transform) => { el.style.transition = transition; el.style.transform = transform; };
+  if (transEl.value === 'slide' && dir) {
+    // new photo comes in from the side it lies on, the old one leaves the other way
+    const T = 'transform .8s cubic-bezier(.4, 0, .2, 1)';
+    set(cur, 'none', `translateX(${dir * 100}%)`); cur.style.opacity = 1;
+    set(prev, 'none', 'translateX(0)'); prev.style.opacity = 1;
+    void cur.offsetWidth;
+    set(cur, T, 'translateX(0)'); set(prev, T, `translateX(${-dir * 100}%)`);
+    slideDone = setTimeout(() => { prev.style.opacity = 0; }, 850);
+  } else if (transEl.value === 'fade' && slideTimer && dir) {
+    // slow pan and zoom; stays inside the frame: at scale s the margin is (1 - s)/2 per side
+    const r = () => (Math.random() * 2 - 1) * 2;
+    set(cur, 'none', `scale(0.9) translate(${r()}%, ${r()}%)`); cur.style.opacity = 0;
+    void cur.offsetWidth;
+    set(cur, `opacity 1.2s ease, transform ${SLIDE_MS + 1200}ms linear`, `scale(0.97) translate(${r() / 2}%, ${r() / 2}%)`);
+    cur.style.opacity = 1;
+    fadeOut(prev);
+  } else if (dir) {                                // cross-fade: new photo fades in over the old one
+    set(cur, 'none', ''); cur.style.opacity = 0;
+    void cur.offsetWidth;
+    cur.style.transition = 'opacity 1.2s ease'; cur.style.opacity = 1;
+    fadeOut(prev);
+  } else {
+    set(cur, 'none', ''); cur.style.opacity = 1;
+    prev.style.transition = 'none'; prev.style.opacity = 0;
+  }
+  cur.style.zIndex = 1; prev.style.zIndex = 0;
+  cur.onclick = e => onPicture(e, img, ph) ? openPhoto({ name: ph.name }) : toggleControls();
+  const m = ph.meta || {};
+  const date = takenDate(m.taken);
+  showHeart();
+  box.querySelector('.caption').replaceChildren(...(m.place ? [Object.assign(document.createElement('b'), { textContent: m.place })] : []),
+    m.place && date ? ' · ' : '', date || '');
+  slidesHash();
+  const pre = new Image(); pre.crossOrigin = 'anonymous';                  // preload the next one
+  pre.src = photoUrl(slideOrder[(slideIdx + 1) % n].name);
+}
+// whether a tap on a slide is on the photo itself, not the bars around it (zoomed in: always)
+function onPicture(e, img, ph) {
+  if (zoom.s !== 1 || !img.naturalWidth) return true;
+  const r = img.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  if (ph.focus) {                       // level: letterboxed inside the img box (object-fit: contain)
+    const k = Math.min(img.clientWidth / img.naturalWidth, img.clientHeight / img.naturalHeight);
+    return Math.abs(dx) <= img.naturalWidth * k / 2 && Math.abs(dy) <= img.naturalHeight * k / 2;
+  }
+  return Math.abs(dx) + Math.abs(dy) <= img.clientWidth / Math.SQRT2;   // diagonal: a diamond
+}
+function sizeSlide(img, ph) {
+  const box = img.parentElement;   // the slide: smaller than #slides when the caption is shown
+  if (ph.focus) { img.style.transform = ''; img.style.width = img.style.height = ''; return; }
+  // diagonal photo: turned upright, a diamond whose bounding box fits
+  const side = Math.min(box.clientWidth, box.clientHeight) / Math.SQRT2 * 0.98;
+  img.style.width = img.style.height = side + 'px';
+  img.style.transform = `rotate(${ph.rot}deg)`;
+}
+function setSlideshow(on, advance = true) {
+  clearInterval(slideTimer); slideTimer = null;
+  if (on) slideTimer = setInterval(() => showSlide(slideIdx + 1, 1), SLIDE_MS);
+  const b = document.getElementById('slideshow');
+  b.innerHTML = on ? '&#9208;<span class="sslbl"> Pause</span>' : '&#9654;<span class="sslbl"> Slideshow</span>';
+  b.setAttribute('aria-pressed', on);
+  if (on && advance) showSlide(slideIdx + 1, 1);
+}
+document.getElementById('slideshow').onclick = e => { e.stopPropagation(); setSlideshow(!slideTimer); };
+// manual step; a playing slideshow keeps playing, its timer restarted
+const step = d => { const playing = !!slideTimer; if (playing) setSlideshow(false); showSlide(slideIdx + d, d); if (playing) setSlideshow(true, false); };
+document.querySelector('#slides .prev').onclick = e => { e.stopPropagation(); step(-1); };
+document.querySelector('#slides .next').onclick = e => { e.stopPropagation(); step(1); };
+
+// Touch: swipe left or right for the next or previous photo; pinch to zoom in on the photo, drag
+// to move it while zoomed, pinch back to normal size to leave zoom.
+const zoom = { s: 1, x: 0, y: 0 };
+const zoomLayer = () => document.querySelectorAll('#slides .slide')[slideLayer];
+function applyZoom() {
+  const el = zoomLayer();
+  el.style.transition = 'none';
+  el.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})`;
+}
+function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; }
+(() => {
+  const box = document.getElementById('slides'), pts = new Map();
+  let g = null, noClick = false;
+  const center = p => p.length > 1 ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2] : p[0];
+  const begin = pinched => {
+    const p = [...pts.values()];
+    g = p.length ? { n: p.length, c: center(p), d: p.length > 1 ? Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) : 0,
+                     z: { ...zoom }, pinched } : null;
+  };
+  box.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || e.target.closest('.tools, .sfav')) return;
+    if (!pts.size) noClick = false;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    begin(g?.pinched || pts.size > 1);
+  });
+  box.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const p = [...pts.values()], c = center(p);
+    if (Math.hypot(c[0] - g.c[0], c[1] - g.c[1]) > 10) noClick = true;
+    if (g.n > 1 && p.length > 1 && g.d) {
+      if (slideTimer) setSlideshow(false);
+      noClick = true;
+      // keep the point under the fingers' first midpoint under their current midpoint
+      const el = zoomLayer(), r = box.getBoundingClientRect();
+      const ox = r.left + el.offsetLeft + el.offsetWidth / 2, oy = r.top + el.offsetTop + el.offsetHeight / 2;
+      const s = Math.min(8, Math.max(0.5, g.z.s * Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) / g.d));
+      zoom.s = s;
+      zoom.x = c[0] - ox - s * (g.c[0] - ox - g.z.x) / g.z.s;
+      zoom.y = c[1] - oy - s * (g.c[1] - oy - g.z.y) / g.z.s;
+      applyZoom();
+    } else if (g.n === 1 && zoom.s > 1) {          // zoomed: one finger moves the photo
+      zoom.x = g.z.x + c[0] - g.c[0]; zoom.y = g.z.y + c[1] - g.c[1];
+      applyZoom();
+    }
+  });
+  const end = e => {
+    if (!pts.has(e.pointerId)) return;
+    const [x, y] = pts.get(e.pointerId), dx = x - g.c[0], dy = y - g.c[1];
+    pts.delete(e.pointerId);
+    if (g.n === 1 && !g.pinched && zoom.s === 1 && e.type === 'pointerup' && Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      noClick = true;
+      step(dx < 0 ? 1 : -1);
+    }
+    if (g.pinched && zoom.s < 1.05) { resetZoom(); applyZoom(); }   // pinched back to normal size (or smaller)
+    begin(g.pinched);
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
+  // a swipe or pinch isn't also a tap (which opens the photo's details or steps)
+  box.addEventListener('click', e => { if (noClick) { noClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  box.addEventListener('gesturestart', e => e.preventDefault());   // Safari: no page zoom from a pinch here
+})();
+document.addEventListener('keydown', e => {
+  if (state?.v !== 'slides' || e.target.closest('input, select, textarea')) return;
+  if (e.key === 'ArrowLeft') step(-1);
+  else if (e.key === 'ArrowRight') step(1);
+  else if (e.key === ' ') { e.preventDefault(); setSlideshow(!slideTimer); }
+});
+new ResizeObserver(() => {
+  if (state?.v === 'slides') sizeSlide(document.querySelectorAll('#slides .slide img')[slideLayer], slideOrder[slideIdx]);
+}).observe(document.getElementById('slides'));
+
+let state, layout;
+// Slide a button's options out (open) or back in. Animated between 0 and the options' real width, so
+// one closing and another opening move together; once open, the width is left free (a menu's
+// choice can change it).
+function slide(x, open) {
+  if (open === x.classList.contains('open')) return;
+  if (open) {
+    x.classList.add('open');
+    const w = x.scrollWidth;
+    x.style.maxWidth = '0px';
+    void x.offsetWidth;                          // start from 0
+    x.style.maxWidth = w + 'px';
+    x.addEventListener('transitionend', function done(e) {
+      if (e.propertyName !== 'max-width') return;
+      x.removeEventListener('transitionend', done);
+      if (x.classList.contains('open')) x.style.maxWidth = 'none';
+    });
+  } else {
+    // in Photos or Slides the view buttons are hidden: keep this one (and its button) for the slide
+    const btn = x.previousElementSibling, keep = [x, ...(btn?.tagName === 'BUTTON' ? [btn] : [])];
+    if (document.body.classList.contains('plain')) keep.forEach(e => e.classList.add('keep'));
+    x.style.maxWidth = x.offsetWidth + 'px';
+    void x.offsetWidth;                          // start from the current width
+    x.classList.remove('open');
+    x.style.maxWidth = '0px';
+    setTimeout(() => keep.forEach(e => e.classList.remove('keep')), 850);   // after the .8s slide
+  }
+}
+const SEG_EXTRA = Object.fromEntries(Object.entries({ pattern: ['shape', 'lookopts'], map: ['map', 'kind', 'lookopts'], sphere: ['kind', 'lookopts'], dice: ['die'] })
+  .map(([m, ids]) => [m, ids.map(id => document.getElementById(id))]));
+// Background and Borders belong to the collage views (not Dice): into the open slide-out with the rest
+const on3D = () => state?.v === 'sphere' || state?.v === 'dice';   // views drawn on the 3D canvas
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  for (const [k, el] of [['bw', bwEl], ['bs', bsEl], ['gw', gwEl], ['gs', gsEl], ['gl', glEl], ['gt', gtEl], ['gv', gvEl], ['gaa', gaaEl], ['gwl', gwlEl], ['n', npEl]]) if (h.has(k)) el.value = h.get(k);
+  autoCount = !h.has('n');
+  if (h.has('ga')) gaEl.checked = h.get('ga') === '1';
+  if (['fade', 'glass'].includes(h.get('b'))) borderEl.value = h.get('b');
+  const l = +h.get('l'), p = +h.get('p'), v = ['sphere', 'dice', 'slides', 'thumbs'].includes(h.get('v')) ? h.get('v') : 'flat';
+  setOrder(+h.get('o') || 0);
+  if (h.has('i')) slideIdx = Math.max(0, +h.get('i') || 0);
+  if (['slide', 'fade'].includes(h.get('t'))) transEl.value = h.get('t');
+  setSpeed(Math.min(30, Math.max(2, +h.get('s') || 8)));
+  setCaptions(h.get('c') !== '0');   // place and date shown unless turned off
+  if (['cube', 'scatter'].includes(h.get('k'))) kindEl.value = h.get('k');
+  if (h.has('d') && DIE_SHAPES[h.get('d')]) dieEl.value = h.get('d');
+  if (['rect', 'square', 'tri', 'diamond', 'classic'].includes(h.get('sh'))) shapeEl.value = h.get('sh');
+  const bgc = h.get('bg');
+  if (bgc && /^#[0-9a-f]{6}$/i.test(bgc)) {
+    if ([...bgEl.options].some(o => o.value === bgc)) bgEl.value = bgc; else { bgEl.value = 'custom'; bgCustomEl.value = bgc; }
+  }
+  const m = h.get('m'), map = ['equirect', 'mercator', 'goode', 'net'].includes(m);
+  if (map) mapEl.value = m;
+  if (v === 'slides' || v === 'thumbs') return { l: l || newSeed(), p: p || newSeed(), v, map };
+  return l && p ? { l, p, v, map } : null;   // pattern in the hash is informational; it follows from l
+}
+const $ = id => document.getElementById(id);
+const dieEl = $('die'), bgEl = $('bgsel'), bgCustomEl = $('bgcustom'), shapeEl = $('shape'), mapEl = $('map'), bwEl = $('bw'), bsEl = $('bs'), kindEl = $('kind'), borderEl = $('border'), gwEl = $('gw'), gsEl = $('gs'), glEl = $('gl'), gtEl = $('gt'), gaEl = $('ga'), gvEl = $('gv'), gaaEl = $('gaa'), gwlEl = $('gwl'), npEl = $('np');
+function apply(s) {
+  state = { v: 'flat', map: false, ...s };
+  const map = state.v === 'flat' && state.map ? mapEl.value : null;
+  const mode = ['slides', 'thumbs', 'sphere', 'dice'].includes(state.v) ? state.v : map ? 'map' : 'pattern';
+  for (const m of ['thumbs', 'slides', 'pattern', 'map', 'sphere', 'dice']) document.body.classList.toggle('mode-' + m, m === mode);
+  document.body.classList.toggle('plain', mode === 'thumbs' || mode === 'slides');
+  document.querySelectorAll('.seg > button').forEach(b => {
+    b.setAttribute('aria-pressed', b.dataset.mode === mode);
+    b.classList.toggle('withx', b.dataset.mode === mode && !!SEG_EXTRA[mode]);
+  });
+  // The view's options go into its button's slide-out (Map and Sphere share the layout menu). The
+  // old view's slides in as the new one's slides out, both once this view has been drawn: the slide
+  // is animated on the main thread, and the drawing below would otherwise use up its time before a
+  // frame is shown.
+  const want = mode;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.querySelector('.seg > button[aria-pressed="true"]')?.dataset.mode !== want) return;   // changed again since
+    document.querySelectorAll('.seg .segx').forEach(x => {
+      const open = x.dataset.for === want;
+      if (open && !x.classList.contains('open')) x.append(...SEG_EXTRA[want]);
+      slide(x, open);
+    });
+  }));
+  if (mode === 'slides' || mode === 'thumbs') {
+    document.body.classList.remove('sphere', 'map', 'scatter');
+    if (mode === 'slides') showSlide(slideIdx);
+    else { setSlideshow(false); renderThumbs(); }
+    return;
+  }
+  setSlideshow(false);
+  if (autoCount && state.v !== 'dice') npEl.value = defaultCount();
+  const next = state.v === 'dice' ? diceLayout(state.p, dieEl.value)
+    : makeLayout(state.l, state.p, state.v === 'sphere' || map ? kindEl.value : 'flat', +npEl.value);
+  // collages draw from the images: load the ones this layout shows first (a failed one is replaced
+  // on the next pass)
+  const missing = [...new Set(next.tiles.map(t => t.name).filter(Boolean))].filter(n => !images.has(n));
+  if (missing.length) {
+    const want = state;
+    loadImages(missing).then(() => { if (state === want) apply(state); });
+    return;
+  }
+  if (state.v === 'dice') {
+    layout = next;
+    for (const c of ['map', 'scatter', 'classic', 'glass']) document.body.classList.remove(c);
+    document.body.classList.add('sphere');   // the 3D canvas
+    history.replaceState(null, '', `#l=${state.l}&p=${state.p}&v=dice&d=${dieEl.value}`);
+    $('info').textContent = loadedNote();
+    sphere?.update();
+    showSphere();
+    return;
+  }
+  layout = next;
+  layout.map = map;
+  if (bgEl.value !== 'random') layout.bg = bgEl.value === 'custom' ? bgCustomEl.value : bgEl.value;   // else the layout's random pick
+  document.body.classList.toggle('bg-custom', bgEl.value === 'custom');
+  document.body.classList.toggle('classic', mode === 'pattern' && shapeEl.value === 'classic');
+  document.body.classList.toggle('sphere', state.v === 'sphere');
+  document.body.classList.toggle('map', !!map);
+  document.body.classList.toggle('scatter', !!layout.scatter);
+  redraw();
+  if (state.v === 'sphere') showSphere();
+}
+// border settings come from the header controls; widths and sizes are % of the smallest tile side
+function redraw() {
+  const glass = borderEl.value === 'glass';
+  if (glass && !Delaunay) { loadDelaunay().then(redraw, e => { $('info').textContent = 'glass: ' + e.message; }); return; }
+  layout.blend = Math.round(layout.minSide * bwEl.value / 100);
+  layout.sharp = +bsEl.value;
+  layout.border = glass ? 'glass' : 'fade';
+  // lattice: w in px; scatter: w etc. as fractions of a tile side (it works in angles)
+  const unit = layout.scatter ? 1 : layout.minSide;
+  layout.glass = glass ? {
+    w: unit * gwEl.value / 100, shard: Math.max(4, layout.minSide * gsEl.value / 100),
+    shardFrac: gsEl.value / 100, lineFrac: gtEl.value / 100,
+    light: glEl.value / 100, line: layout.minSide * gtEl.value / 100,
+    amp: gaaEl.value / 100, waveLen: +gwlEl.value,
+    animate: gaEl.checked, speed: gvEl.value / 100, seed: state.l ^ 0x5bd1e995,
+  } : undefined;
+  if (glass) layout.glass.wave = waveField(layout.glass);
+  layout.cache = new Map();   // tile images for these settings (kept between live-shuffle swaps)
+  document.body.classList.toggle('glass', borderEl.value === 'glass');
+  document.body.classList.toggle('wave', +gaaEl.value > 0);
+  document.body.classList.toggle('anim', gaEl.checked);
+  history.replaceState(null, '',
+    `#l=${state.l}&p=${state.p}&v=${state.v}&m=${layout.map || 'none'}&sh=${shapeEl.value}${bgEl.value === 'random' ? '' : '&bg=' + encodeURIComponent(layout.bg)}&k=${kindEl.value}&pattern=${layout.pattern}&b=${borderEl.value}` +
+    `&bw=${bwEl.value}&bs=${bsEl.value}&gw=${gwEl.value}&gs=${gsEl.value}&gl=${glEl.value}&gt=${gtEl.value}&gaa=${gaaEl.value}&gwl=${gwlEl.value}&ga=${+gaEl.checked}&gv=${gvEl.value}&n=${npEl.value}`);
+  $('npv').textContent = new Set(layout.tiles.map(t => t.name)).size;
+  $('bwv').textContent = bwEl.value + '%';
+  $('bsv').textContent = bsEl.value;
+  $('gwv').textContent = gwEl.value + '%';
+  $('gsv').textContent = gsEl.value + '%';
+  $('glv').textContent = '±' + glEl.value + '%';
+  $('gtv').textContent = gtEl.value + '%';
+  $('gaav').textContent = '±' + gaaEl.value + '%';
+  $('gwlv').textContent = gwlEl.value + ' tiles';
+  $('gvv').textContent = (gvEl.value / 100).toFixed(2) + ' Hz';
+  const shown = new Set(layout.tiles.map(t => t.name)).size;
+  // the photo count shown beside the slider is what the layout actually holds; status line kept
+  // for errors only, the layout's name and tile count go in tooltips
+  document.getElementById('info').textContent = loadedNote();
+  $('npv').title = `${layout.pattern}: ${layout.tiles.length} tiles, ${shown} of ${PHOTOS.length} photos`;
+  draw(layout);
+  if (state.v === 'sphere') sphere?.update();
+  fitPanel();
+  kick();
+}
+
+// --- dice (Dice view): the D&D dice as solids, one upright photo on each face ---
+// Each die: unit-radius vertices and faces (vertex indices, counterclockwise seen from outside,
+// starting at the vertex the photo's top points to; d6 points at the first edge instead).
+const PHI = (1 + Math.sqrt(5)) / 2;
+const signs = (...v) => v.reduce((acc, x) => acc.flatMap(a => x === 0 ? [[...a, 0]] : [[...a, x], [...a, -x]]), [[]]);
+const ICOSA = [...signs(0, 1, PHI), ...signs(1, PHI, 0), ...signs(PHI, 0, 1)];
+const DODECA = [...signs(1, 1, 1), ...signs(0, PHI, 1 / PHI), ...signs(1 / PHI, 0, PHI), ...signs(PHI, 1 / PHI, 0)];   // dual of ICOSA
+const AXES = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+const TETRA = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
+const unit = v => mul(v, 1 / Math.hypot(...v));
+// faces of a convex solid from its face normals: the vertices furthest along each normal
+const facesFromNormals = (V, normals) => normals.map(n => {
+  const d = V.map(v => dot(v, n)), m = Math.max(...d);
+  return V.map((_, i) => i).filter(i => d[i] > m - 1e-6 * Math.abs(m));
+});
+// pentagonal trapezohedron: poles at +-h, a ring of 10 at alternating heights +-a; h keeps the kites flat
+function d10() {
+  const a = 0.105, h = a * (1 + Math.cos(Math.PI / 5)) / (1 - Math.cos(Math.PI / 5));
+  const ring = i => [Math.cos(i * Math.PI / 5), Math.sin(i * Math.PI / 5), i % 2 ? -a : a];
+  const V = [[0, 0, h], [0, 0, -h], ...Array.from({ length: 10 }, (_, i) => ring(i))], r = i => 2 + (i + 10) % 10;
+  const faces = [];
+  for (let k = 0; k < 5; k++) {
+    faces.push([0, r(2 * k), r(2 * k + 1), r(2 * k + 2)]);       // top pole, its two neighbors, the far tip
+    faces.push([1, r(2 * k - 1), r(2 * k), r(2 * k + 1)]);
+  }
+  return { V, faces };
+}
+// The bigger dice are Catalan solids: each face square to one vertex direction of an Archimedean
+// solid. Built as the solid bounded by those face planes (at distance 1): its corners are where
+// three planes meet without breaking any other.
+const evenPerms = ([a, b, c]) => [[a, b, c], [b, c, a], [c, a, b]];
+const allPerms = ([a, b, c]) => [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]];
+const withSigns = vs => vs.flatMap(v => signs(...v));
+const dedupe = vs => [...new Map(vs.map(v => [v.map(x => Math.round(x * 1e6)).join(), v])).values()];
+function catalan(normals) {
+  const P = dedupe(normals).map(unit), V = [];
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const ij = cross(P[i], P[j]);
+    for (let k = j + 1; k < P.length; k++) {
+      const det = dot(ij, P[k]);
+      if (Math.abs(det) < 1e-9) continue;
+      // x . P[i] = x . P[j] = x . P[k] = 1
+      const x = mul(add(cross(P[j], P[k]), cross(P[k], P[i]), ij), 1 / det);
+      if (P.every(q => dot(x, q) <= 1 + 1e-9)) V.push(x);
+    }
+  }
+  const Vs = dedupe(V);
+  return { V: Vs, faces: facesFromNormals(Vs, P), farUp: true };
+}
+const S2 = Math.SQRT2;
+const DIE_SHAPES = {
+  d4: () => ({ V: TETRA, faces: facesFromNormals(TETRA, TETRA.map(v => mul(v, -1))) }),
+  d6: () => { const V = signs(1, 1, 1); return { V, faces: facesFromNormals(V, AXES), edgeUp: true }; },
+  d8: () => ({ V: AXES, faces: facesFromNormals(AXES, signs(1, 1, 1)) }),
+  d10,
+  d12: () => ({ V: DODECA, faces: facesFromNormals(DODECA, ICOSA) }),
+  d20: () => ({ V: ICOSA, faces: facesFromNormals(ICOSA, DODECA) }),
+  // deltoidal icositetrahedron (kites), dual of the rhombicuboctahedron
+  d24: () => catalan(withSigns(allPerms([1, 1, 1 + S2]))),
+  // rhombic triacontahedron (rhombi), dual of the icosidodecahedron
+  d30: () => catalan([...withSigns(allPerms([0, 0, PHI])), ...withSigns(evenPerms([0.5, PHI / 2, PHI * PHI / 2]))]),
+  // disdyakis dodecahedron (triangles), dual of the truncated cuboctahedron
+  d48: () => catalan(withSigns(allPerms([1, 1 + S2, 1 + 2 * S2]))),
+  // deltoidal hexecontahedron (kites), dual of the rhombicosidodecahedron
+  d60: () => catalan(withSigns([[1, 1, PHI ** 3], [PHI ** 2, PHI, 2 * PHI], [2 + PHI, 0, PHI ** 2]].flatMap(evenPerms))),
+  // disdyakis triacontahedron (triangles), dual of the truncated icosidodecahedron
+  d120: () => catalan(withSigns([[1 / PHI, 1 / PHI, 3 + PHI], [2 / PHI, PHI, 1 + 2 * PHI], [1 / PHI, PHI ** 2, 3 * PHI - 1],
+    [2 * PHI - 1, 2, 2 + PHI], [PHI, 3, 2 * PHI]].flatMap(evenPerms))),
+};
+const dieCache = new Map();   // the big ones take a moment to build
+// Each face as a flat polygon: points (3D), normal, and in-plane axes (right, up) for the photo.
+// Up: toward the first vertex, the first edge's middle (d6) or the furthest vertex (Catalan dice)
+function dieFaces(name) {
+  if (!dieCache.has(name)) dieCache.set(name, buildDie(name));
+  return dieCache.get(name);
+}
+function buildDie(name) {
+  const { V: raw, faces, edgeUp, farUp } = DIE_SHAPES[name]();
+  const R = Math.max(...raw.map(v => Math.hypot(...v))), V = raw.map(v => mul(v, 1 / R));
+  return faces.map(f => {
+    const pts = f.map(i => V[i]), c = mul(add(...pts), 1 / pts.length);
+    let n = unit(cross(add(pts[1], mul(pts[0], -1)), add(pts[2], mul(pts[0], -1))));
+    if (dot(n, c) < 0) n = mul(n, -1);
+    // counterclockwise from outside, keeping the first vertex first
+    const a = unit(add(pts[0], mul(c, -1))), b = cross(n, a);
+    const ang = p => { const q = add(p, mul(c, -1)), t = Math.atan2(dot(q, b), dot(q, a)); return t < -1e-9 ? t + 2 * Math.PI : t; };
+    pts.sort((p, q) => ang(p) - ang(q));
+    const far = p => Math.hypot(...add(p, mul(c, -1)));
+    const toward = edgeUp ? mul(add(pts[0], pts[1]), 0.5) : farUp ? pts.reduce((m, p) => far(p) > far(m) + 1e-9 ? p : m) : pts[0];
+    const up = unit(add(toward, mul(c, -1))), right = cross(up, n);
+    return { pts, c, n, up, right };
+  });
+}
+function diceLayout(pseed, die) {
+  const faces = dieFaces(die), r = rng(pseed);
+  const order = usable();
+  for (let i = order.length - 1; i > 0; i--) { const k = Math.floor(r() * (i + 1)); [order[i], order[k]] = [order[k], order[i]]; }
+  const tiles = faces.map((_, i) => { const t = { face: i }; if (order.length) setPhoto(t, order[i % order.length]); return t; });
+  return { pattern: die, dice: die, diceFaces: faces, tiles, border: 'none' };
+}
+// a face's photo, upright, as a square canvas: level photos their crop; diagonal ones turned
+// level, then the largest upright square inside them
+function diePhoto(t, n = 512) {
+  const c = Object.assign(document.createElement('canvas'), { width: n, height: n }), g = c.getContext('2d');
+  if (t.focus) g.drawImage(src(t.name), 0, 0, n, n);
+  else {
+    const s = n * Math.SQRT2;
+    g.translate(n / 2, n / 2); g.rotate(t.rot * Math.PI / 180);
+    g.drawImage(src(t.name), -s / 2, -s / 2, s, s);
+  }
+  return c;
+}
+
+// Which GPU the browser draws the 3D views and map projections with: its name, or null when there is
+// none, it's turned off, or the browser falls back to software rendering
+function gpuName() {
+  try {
+    const cv = document.createElement('canvas'), opts = { failIfMajorPerformanceCaveat: true };
+    const gl = cv.getContext('webgl2', opts) || cv.getContext('webgl', opts);
+    if (!gl) return null;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const raw = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (!raw || /swiftshader|llvmpipe|softpipe|software|basic render/i.test(raw)) return null;
+    // "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)" -> "Apple M2"
+    const angle = /Renderer:\s*([^,)]+)/.exec(raw) || /^ANGLE \([^,]+,\s*([^,)]+)/.exec(raw);
+    return { name: (angle ? angle[1] : raw).trim(), raw };
+  } catch { return null; }
+}
+{
+  const g = gpuName(), el = $('gpu');
+  el.textContent = g ? `GPU: ${g.name}` : 'Not using any GPU';
+  el.title = g ? g.raw : 'The 3D views and maps are drawn without graphics hardware, so they may be slow';
+}
+
+// --- live shuffle (Pattern, Map, Sphere, Dice): every few seconds (Speed) some tiles (Swap) get photos
+// that aren't showing, picked at random; when every photo is showing, tiles trade photos instead.
+// Stagger S: S swaps per Speed period, evenly spaced, each cross-fading over two gaps (so about two
+// fades overlap). Fades need the fade borders (Pattern, cube sphere and its maps) or a die; with
+// stained glass or the scatter sphere the swaps are instant ---
+let liveTimer = null, fading = false;
+const liveEl = $('live'), liveSpEl = $('livesp'), liveNEl = $('liven'), liveStEl = $('livest');
+const canFade = () => layout.dice || (layout.border === 'fade' && !layout.scatter);
+const photoOf = t => ({ name: t.name, rot: t.rot, focus: t.focus, size: t.size });
+function setPhoto(t, ph) {
+  delete t.focus; delete t.size;
+  Object.assign(t, { name: ph.name, rot: ph.rot }, ph.focus ? { focus: ph.focus } : {}, ph.size ? { size: ph.size } : {});
+}
+function swapOne() {
+  if (!layout || !state || ['slides', 'thumbs'].includes(state.v) || !layout.tiles.length || !layout.border) return;
+  const tiles = layout.tiles, byName = name => PHOTOS.find(p => p.name === name);
+  const shown = new Set(tiles.flatMap(t => t.fade ? [t.name, t.fade.prev.name] : [t.name]));   // incl. fading out
+  const spare = PHOTOS.filter(p => images.has(p.name) && !shown.has(p.name));
+  prefetch(2 * +liveNEl.value - spare.length);   // spares for the next swaps
+  const take = a => a.splice(Math.floor(Math.random() * a.length), 1)[0];   // random element, removed
+  const pool = tiles.filter(t => !t.fade);   // tiles mid-fade are left alone
+  const st = +liveStEl.value, dur = st > 1 && canFade() ? 2 * liveSpEl.value * 1000 / st : 0, t0 = performance.now();
+  const change = (t, ph) => {
+    const before = photoOf(t);
+    setPhoto(t, ph);
+    if (dur) t.fade = { prev: before, dRot: before.rot - t.rot, t0, dur };
+  };
+  for (let k = 0; k < +liveNEl.value && pool.length; k++) {
+    const t = take(pool);
+    if (spare.length) change(t, take(spare));
+    else if (pool.length) { const u = take(pool), a = byName(t.name); change(t, byName(u.name)); change(u, a); }
+  }
+  if (layout.cache?.size > 3 * tiles.length) layout.cache = new Map();   // don't keep every photo ever shown
+  if (dur) {
+    layout.fadeOld = on3D() && !!layout.cube;
+    if (layout.dice && on3D()) sphere?.update();
+    else if (layout.fadeOld) sphere?.syncOverlays();
+    if (!fading) { fading = true; requestAnimationFrame(fadeFrame); }
+  } else redrawLive();
+}
+// the whole collage again, with its photos as they are now
+function redrawLive() {
+  if (layout.cube) layout.faces = facePlacements(layout.tiles);
+  draw(layout);
+  if (on3D()) sphere?.update();
+  kick();
+}
+// Cross-fade frames. Die and cube sphere: on the GPU, only the overlays' opacity changes each frame;
+// the face textures are redrawn when a fade ends. Pattern and maps: the photos are repainted in 2D
+// (maps then projected on the GPU) at reduced resolution and frame rate (FADE_RES, FADE_MS) while
+// fades run; the last frame is full resolution.
+const FADE_RES = 0.5, FADE_MS = { flat: 100, cube: 150, map: 250 };
+let lastFade = 0, fadeLayout = null;
+function fadeFrame(now) {
+  const L = layout;
+  if (fadeLayout !== L) { fadeLayout = L; lastFade = 0; }
+  const ended = L.tiles.filter(t => t.fade && now - t.fade.t0 >= t.fade.dur);
+  ended.forEach(t => delete t.fade);
+  const more = L.tiles.some(t => t.fade);
+  if (more) requestAnimationFrame(fadeFrame); else fading = false;
+  if (L.dice) {
+    if (ended.length) sphere?.update();
+    sphere?.fadeOverlays(now);
+    return;
+  }
+  if (L.fadeOld && on3D()) {
+    if (ended.length) {
+      L.faces = facePlacements(L.tiles);
+      L.faces.forEach((ts, i) => drawTiles(faceCanvases[i], F, F, ts, L, L.cache));
+      sphere?.touch();
+      sphere?.syncOverlays();
+    }
+    sphere?.fadeOverlays(now);
+    return;
+  }
+  if (more && now - lastFade < FADE_MS[L.map ? 'map' : L.cube ? 'cube' : 'flat']) return;
+  lastFade = now;
+  const k = more ? FADE_RES : 1;
+  if (L.cube) {
+    L.faces = facePlacements(L.tiles);
+    L.faces.forEach((ts, i) => drawTiles(faceCanvases[i], F, F, ts, L, L.cache, k));
+    if (L.map && state.v === 'flat') projectMap(L); else sphere?.touch();
+  } else drawTiles(canvas, L.width, L.height, L.tiles, L, L.cache, k);
+}
+function setLive() {
+  clearInterval(liveTimer); liveTimer = null;
+  $('livev').textContent = liveSpEl.value + ' s';
+  $('livenv').textContent = liveNEl.value;
+  $('livestv').textContent = +liveStEl.value === 1 ? 'None' : liveStEl.value;
+  const on = liveEl.getAttribute('aria-pressed') === 'true';
+  liveEl.classList.toggle('withx', on);
+  slide($('livex'), on);
+  if (on) liveTimer = setInterval(swapOne, liveSpEl.value * 1000 / liveStEl.value);
+}
+liveEl.onclick = () => { liveEl.setAttribute('aria-pressed', liveEl.getAttribute('aria-pressed') !== 'true'); liveEl.blur(); setLive(); };
+liveSpEl.oninput = liveNEl.oninput = liveStEl.oninput = setLive;
+setLive();
+
+// --- sphere view: the six cube faces on an equi-angular cube-sphere ---
+let sphere = null, sphereLoading = null;
+async function showSphere() {
+  if (sphere) { sphere.resize(); return; }
+  if (sphereLoading) return sphereLoading;
+  return sphereLoading = (async () => {
+    const THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+    const el = document.getElementById('s');
+    const renderer = new THREE.WebGLRenderer({ canvas: el, antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setClearColor(getComputedStyle(document.body).backgroundColor);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+    camera.position.z = 3.4;
+
+    // Face patch: canvas coord a in [-1,1] -> direction N + tan(a*pi/4) U + ...  (equi-angular:
+    // equal canvas steps are equal angles, so tiles stay within ~1.3x in size over the sphere)
+    const SEG = 48;
+    function facePatch([N, U, V], half = Math.PI / 4) {
+      const pos = [], uv = [], idx = [];
+      for (let j = 0; j <= SEG; j++) for (let i = 0; i <= SEG; i++) {
+        const a = 2 * i / SEG - 1, b = 2 * j / SEG - 1;
+        const P = add(N, mul(U, Math.tan(a * half)), mul(V, Math.tan(b * half)));
+        const len = Math.hypot(...P);
+        pos.push(...P.map(x => x / len));
+        uv.push((a + 1) / 2, 1 - (b + 1) / 2);   // canvas top -> v = 1 (textures are flipY)
+      }
+      const at = (i, j) => j * (SEG + 1) + i;
+      for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++)
+        idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setIndex(idx);
+      return g;
+    }
+    // Scatter tile patch: square photo, half-angle h, center c, canvas-right R and canvas-down D
+    function tilePatch(c, R, D, h) {
+      return facePatch([c, R, D], h);
+    }
+    const texture = cv => {
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return tex;
+    };
+    const globe = new THREE.Group();
+    scene.add(globe);
+    function clear() {
+      for (const o of [...globe.children]) {
+        globe.remove(o); o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose();
+      }
+    }
+
+    // rebuild the globe from the current layout (cheap enough to do on every redraw)
+    function update() {
+      clear();
+      if (layout.dice) {
+        // each face: a fan of triangles, its photo's square fitted around the face (centered on it)
+        layout.diceFaces.forEach((f, i) => {
+          const t = layout.tiles[i], k = Math.max(...f.pts.map(p => { const q = add(p, mul(f.c, -1)); return Math.max(Math.abs(dot(q, f.right)), Math.abs(dot(q, f.up))); }));
+          const pos = [], uv = [], idx = [];
+          for (const P of [f.c, ...f.pts]) {
+            const q = add(P, mul(f.c, -1));
+            pos.push(...P);
+            uv.push((dot(q, f.right) / k + 1) / 2, (dot(q, f.up) / k + 1) / 2);
+          }
+          for (let j = 1; j <= f.pts.length; j++) idx.push(0, j, j % f.pts.length + 1);
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          g.setIndex(idx);
+          const n = layout.tiles.length > 30 ? 256 : 512;   // smaller faces, smaller textures
+          const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: texture(diePhoto(t, n)) }));
+          mesh.userData.tile = t;
+          globe.add(mesh);
+          if (t.fade) {   // live shuffle: the old photo on top, fading out
+            const over = new THREE.Mesh(g.clone(), new THREE.MeshBasicMaterial({ map: texture(diePhoto({ ...t.fade.prev }, n)),
+              transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+            over.userData.fade = { t, out: true };
+            over.renderOrder = 1;
+            globe.add(over);
+          }
+          // dark edges, so the faces read as a solid
+          const edge = [];
+          f.pts.forEach((p, j) => edge.push(...mul(p, 1.002), ...mul(f.pts[(j + 1) % f.pts.length], 1.002)));
+          const eg = new THREE.BufferGeometry();
+          eg.setAttribute('position', new THREE.Float32BufferAttribute(edge, 3));
+          globe.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x111111 })));
+        });
+        fadeOverlays(performance.now());
+        return;
+      }
+      if (layout.cube || layout.owners) {
+        FACES.forEach((f, i) => {
+          const mesh = new THREE.Mesh(facePatch(f), new THREE.MeshBasicMaterial({ map: texture(faceCanvases[i]) }));
+          mesh.userData.face = i;
+          globe.add(mesh);
+        });
+        if (layout.cube) syncOverlays();
+        return;
+      }
+      // scatter: a ball in the photos' average color, then an underlayer of enlarged, very blurred
+      // copies of the tiles to fill the gaps, then the feathered tiles stacked just above it
+      const avg = [0, 0, 0];
+      for (const t of layout.tiles) { const { n, d } = photoPixels(t.name); for (let i = 0; i < 3; i++) avg[i] += d[(n * n / 2 + n / 2) * 4 + i] / layout.tiles.length; }
+      globe.add(new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(`rgb(${avg.map(Math.round).join(',')})`) })));
+      const blurry = new Map();
+      layout.tiles.forEach((t, k) => {
+        if (!blurry.has(t.name)) blurry.set(t.name, featheredTile(src(t.name), 24, 8, 1));   // 24 px: blur by upscaling
+        const fr = tileFrame(t), geo = tilePatch(fr.c, fr.IR, fr.ID, fr.h * 1.9);
+        geo.scale(1.0003 + k * 1e-6, 1.0003 + k * 1e-6, 1.0003 + k * 1e-6);
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: texture(blurry.get(t.name)), transparent: true, depthWrite: false }));
+        mesh.renderOrder = -1000 + k;
+        globe.add(mesh);
+      });
+      const PX = LOW_MEM ? 256 : 512, bpx = Math.round(PX * bwEl.value / 100), cache = new Map();
+      layout.tiles.forEach((t, k) => {
+        const n = PX + 2 * bpx, [im] = tileImage(t, n, bpx, layout.sharp, cache);
+        const fr = tileFrame(t);                                               // image frame + half-angle
+        const geo = tilePatch(fr.c, fr.IR, fr.ID, fr.hi * n / PX);             // incl. feather
+        geo.scale(1.001 + k * 2e-5, 1.001 + k * 2e-5, 1.001 + k * 2e-5);      // later tiles on top
+        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: texture(im), transparent: true, depthWrite: false }));
+        mesh.renderOrder = k;
+        mesh.userData.tile = t;
+        globe.add(mesh);
+      });
+    }
+    function snapshot(cb) { renderer.render(scene, camera); el.toBlob(cb, 'image/png'); }
+    function resize() {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+
+    // drag to rotate (about screen axes), with momentum; wheel to zoom; click opens the photo
+    const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0);
+    const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    let dragging = false, last = null, down = null, vx = 0, vy = 0;
+    const turn = (dx, dy) => { globe.rotateOnWorldAxis(Y, dx); globe.rotateOnWorldAxis(X, dy); };
+    el.addEventListener('pointerdown', e => {
+      dragging = true; last = down = [e.clientX, e.clientY]; vx = vy = 0; el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const k = 2.2 / el.clientHeight;   // radians per pixel
+      vx = (e.clientX - last[0]) * k; vy = (e.clientY - last[1]) * k;
+      turn(vx, vy); last = [e.clientX, e.clientY];
+    });
+    el.addEventListener('pointerup', e => {
+      dragging = false;
+      if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;   // a drag, not a click
+      vx = vy = 0;
+      const r = el.getBoundingClientRect();
+      ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObject(globe, true);
+      if (!hits.length) { toggleControls(); return; }   // off the globe: an empty spot
+      if (layout.dice) {
+        const hit = hits.find(h => h.object.userData.tile);
+        if (hit) openPhoto(hit.object.userData.tile);
+      } else if (layout.cube) {
+        const hit = hits.find(h => h.object.userData.face !== undefined);   // past any fade overlay
+        if (hit) openPhoto(tileAt(layout.faces[hit.object.userData.face], hit.uv.x * F, (1 - hit.uv.y) * F));
+      } else if (layout.owners) {            // scatter + glass: per-pixel owner map
+        const hit = hits[0];
+        if (!hit) return;
+        const x = Math.min(SR - 1, Math.floor(hit.uv.x * SR)), y = Math.min(SR - 1, Math.floor((1 - hit.uv.y) * SR));
+        const o = layout.owners[hit.object.userData.face][y * SR + x];
+        if (o !== 255) openPhoto(layout.tiles[o]);
+      } else {
+        // nearest tile hit inside its diamond (not just its feathered margin)
+        const inDiamond = h => Math.abs(h.uv.x - 0.5) + Math.abs(h.uv.y - 0.5) <= 0.5;
+        const hit = hits.find(h => h.object.userData.tile && inDiamond(h)) || hits.find(h => h.object.userData.tile);
+        if (hit) openPhoto(hit.object.userData.tile);
+      }
+    });
+    el.addEventListener('pointercancel', () => { dragging = false; });
+    // zoom: the camera's distance, times k (under 1 comes closer), kept between 1.4 and 8
+    const zoom = k => { camera.position.z = Math.min(8, Math.max(1.4, camera.position.z * k)); };
+    el.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
+    window.addEventListener('resize', resize);
+    // the canvas can be laid out after this runs (first load straight into the sphere view):
+    // follow its real size, or the default 300x150 buffer gets stretched into an oval
+    new ResizeObserver(resize).observe(el);
+
+    // auto-rotate: constant slow speed about an axis that wanders smoothly
+    // (each axis component is a sum of incommensurate sines with random phases)
+    const waves = [0, 1, 2].map(() => [0, 1].map(() => ({ f: 0.02 + Math.random() * 0.05, ph: Math.random() * 2 * Math.PI })));
+    const axis = new THREE.Vector3(), SPEED = 0.18;   // rad/s
+    let t = 0, prev = performance.now();
+
+    (function loop(now = performance.now()) {
+      requestAnimationFrame(loop);
+      const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
+      if (!on3D()) return;
+      if (!dragging && (vx || vy)) { turn(vx, vy); vx *= 0.95; vy *= 0.95; if (Math.hypot(vx, vy) < 1e-5) vx = vy = 0; }
+      if (!dragging && autoRotate) {
+        t += dt;
+        axis.set(...waves.map(ws => ws.reduce((a, w) => a + Math.sin(2 * Math.PI * w.f * t + w.ph), 0)));
+        // ease off when the axis vector is short (it swings fast there) instead of jerking
+        const len = axis.length();
+        if (len > 1e-3) globe.rotateOnWorldAxis(axis.divideScalar(len), SPEED * dt * Math.min(1, len));
+      }
+      renderer.render(scene, camera);
+    })();
+
+    // cube face canvases repainted in place (glass animation): re-upload their textures
+    function touch() { for (const o of globe.children) if (o.userData.face !== undefined) o.material.map.needsUpdate = true; }
+    // Live shuffle cross-fades on the GPU: overlay meshes whose opacity follows the fade, so a frame
+    // uploads nothing. Die: the old photo over the face, fading out. Cube sphere: the faces keep the
+    // old photo (layout.fadeOld) and the new tile lies over it on the sphere, fading in.
+    function fadeOverlays(now) {
+      for (const o of globe.children) {
+        const f = o.userData.fade;
+        if (!f) continue;
+        const a = f.t.fade ? Math.min(1, (now - f.t.fade.t0) / f.t.fade.dur) : 1;
+        o.material.opacity = f.out ? 1 - a : a;
+      }
+    }
+    function syncOverlays() {
+      for (const o of [...globe.children]) if (o.userData.fade) { globe.remove(o); o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); }
+      if (!layout.cube || !layout.fadeOld) return;
+      const SEGS = 8;
+      for (const t of layout.tiles) {
+        if (!t.fade) continue;
+        const [im, s] = tileImage(t, t.d / Math.SQRT2 + 2 * layout.blend, layout.blend, layout.sharp, layout.cache);
+        const cos = Math.cos(t.rot * Math.PI / 180), sin = Math.sin(t.rot * Math.PI / 180), pos = [], uv = [], idx = [];
+        for (let j = 0; j <= SEGS; j++) for (let i = 0; i <= SEGS; i++) {
+          // the tile image's square on its face (as drawTiles places it), onto the sphere
+          const u = (i / SEGS - 0.5) * s, v = (j / SEGS - 0.5) * s;
+          pos.push(...mul(faceDir(t.face, t.cx + u * cos - v * sin, t.cy + u * sin + v * cos), 1.0005));
+          uv.push(i / SEGS, 1 - j / SEGS);
+        }
+        const at = (i, j) => j * (SEGS + 1) + i;
+        for (let j = 0; j < SEGS; j++) for (let i = 0; i < SEGS; i++)
+          idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        g.setIndex(idx);
+        const over = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: texture(im), transparent: true, depthWrite: false }));
+        over.userData.fade = { t };
+        over.renderOrder = 1;
+        globe.add(over);
+      }
+      fadeOverlays(performance.now());
+    }
+    sphere = { update, resize, snapshot, touch, fadeOverlays, syncOverlays, zoom };
+    update(); resize();
+  })().catch(e => { document.getElementById('info').textContent = 'sphere: ' + e.message; sphereLoading = null; });
+}
+
+let pending = false;
+for (const el of [bwEl, bsEl, gwEl, gsEl, glEl, gtEl, gaaEl, gwlEl]) el.addEventListener('input', () => {
+  if (pending || !layout) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; redraw(); });
+});
+function download(name, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// sphere: the six faces as a 3x2 sheet, in FACES order
+function faceSheet() {
+  const c = document.createElement('canvas');
+  c.width = 3 * F; c.height = 2 * F;
+  const g = c.getContext('2d');
+  faceCanvases.forEach((fc, i) => g.drawImage(fc, (i % 3) * F, Math.floor(i / 3) * F, F, F));   // faces may be reduced mid-fade
+  return c;
+}
+
+// Trippy: reveal every option, starting from a stained-glass cube sphere
+const TRIPPY = 'l=77079302&p=450048248&v=sphere&m=none&k=cube&pattern=cube&b=glass&bw=6&bs=3&gw=1&gs=3.5&gl=25&gt=0.2&gaa=90&gwl=0.25&ga=0&gv=20';   // no n: a count that fits the view
+document.querySelectorAll('.seg > button').forEach(b => b.onclick = () => {
+  const m = b.dataset.mode;
+  if (m === 'trippy') { history.replaceState(null, '', '#' + TRIPPY); return apply(readHash()); }
+  apply({ ...state, v: ['sphere', 'dice', 'slides', 'thumbs'].includes(m) ? m : 'flat', map: m === 'map' });
+});
+new ResizeObserver(([e]) => {
+  document.documentElement.style.setProperty('--hdr', e.target.offsetHeight + 'px');
+  fitPanel();
+}).observe(document.querySelector('header'));
+document.getElementById('tune').onclick = e => {
+  const open = document.body.classList.toggle('tuning');
+  e.currentTarget.setAttribute('aria-expanded', open);
+  fitPanel(); sphere?.resize();
+};
+// close the download menu after a choice
+document.querySelectorAll('.menu button').forEach(b => b.addEventListener('click', () => b.closest('details').open = false));
+// ... and on Esc or a click anywhere outside it
+// About: what the site is and which version is running (version.js, written at deploy)
+function setAbout(open) {
+  if (open) {
+    const v = window.VERSION;
+    $('aboutver').textContent = v ? `Version ${v.date} · ${v.commit}` : 'Version: development';
+  }
+  $('about').hidden = !open;
+}
+$('aboutlink').onclick = e => { e.preventDefault(); setAbout(true); };
+$('aboutclose').onclick = () => setAbout(false);
+$('about').onclick = e => { if (e.target.id === 'about') setAbout(false); };   // click outside the box
+
+// Esc closes the innermost open thing: the About box, an open menu, otherwise the photo panel
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const menus = document.querySelectorAll('details.menu[open]');
+  if (!$('about').hidden) setAbout(false);
+  else if (menus.length) menus.forEach(d => d.open = false);
+  else if (document.body.classList.contains('panel')) setPanel(false);
+});
+document.addEventListener('pointerdown', e => document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+document.getElementById('shuffle').onclick = () => apply({ ...state, l: newSeed(), p: newSeed() });
+document.getElementById('photos').onclick = () => apply({ ...state, p: newSeed() });
+document.getElementById('png').onclick = () => {
+  const save = b => download(`collage-${state.l}-${state.p}.png`, b);
+  if (layout.scatter || layout.dice) sphere?.snapshot(save);   // the current view of the sphere or die
+  else (layout.cube ? faceSheet() : canvas).toBlob(save, 'image/png');
+};
+kindEl.onchange = mapEl.onchange = shapeEl.onchange = bgEl.onchange = dieEl.onchange = () => apply(state);
+bgCustomEl.oninput = () => apply(state);
+// photo count changes the layout itself (same seeds), so re-layout; throttled while dragging
+let npPending = false;
+npEl.addEventListener('input', () => {
+  autoCount = false;
+  if (npPending || !layout) return;
+  npPending = true;
+  requestAnimationFrame(() => { npPending = false; apply(state); });
+});
+// Does a count of N photos fill the current shape, leaving no empty places? Mirrors how makeLayout
+// sizes each shape.
+function fills(N) {
+  const map = state.v === 'flat' && state.map, kind = state.v === 'sphere' || map ? kindEl.value : 'flat';
+  if (kind === 'scatter') return true;                       // one place per photo, always
+  if (kind === 'cube') {
+    let n = 1;
+    while (12 * n ** 2 + 2 < N) n++;
+    return 12 * n ** 2 + 2 === N;
+  }
+  let res;
+  if (shapeEl.value !== 'classic') res = shapes[shapeEl.value](N);
+  else { const r = rng(state.l); res = patterns[pick(r, PATTERNS)](r, N); }
+  return inView(res.slots, res.height) === N;
+}
+// Photo count while the person hasn't chosen one (Trippy, a link without n=): enough for tiles of
+// about 110px in the view, 30 to 200, then the nearest count below that fills the shape (or, if
+// that's under 30, the first one above).
+let autoCount = true;
+function defaultCount() {
+  const MIN = 30, w = $('stage').clientWidth || innerWidth;
+  const h = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--hdr')) || 60) - 40;
+  const max = usable().length, want = Math.min(max, Math.max(MIN, Math.min(200, Math.round(w * h / 110 ** 2))));
+  for (let n = want; n >= MIN; n--) if (fills(n)) return n;
+  for (let n = want + 1; n <= max; n++) if (fills(n)) return n;
+  return want;
+}
+// − and +: step the photo count to the next one that fills the shape
+function stepCount(dir) {
+  if (!layout) return;
+  autoCount = false;
+  const max = Math.min(+npEl.max, usable().length);
+  for (let n = Math.min(+npEl.value, max) + dir; n >= 1 && n <= max; n += dir) {
+    if (fills(n)) { npEl.value = n; apply(state); return; }
+  }
+}
+$('npup').onclick = () => stepCount(1);
+$('npdn').onclick = () => stepCount(-1);
+borderEl.onchange = () => redraw();
+// animate/speed only change painting, not geometry
+gaEl.onchange = gvEl.oninput = () => {
+  if (!layout?.glass) return redraw();
+  layout.glass.animate = gaEl.checked; layout.glass.speed = gvEl.value / 100;
+  history.replaceState(null, '', location.hash.replace(/&ga=\d&gv=\d+/, `&ga=${+gaEl.checked}&gv=${gvEl.value}`));
+  $('gvv').textContent = (gvEl.value / 100).toFixed(2) + ' Hz';
+  document.body.classList.toggle('anim', gaEl.checked);
+  if (!gaEl.checked) { paintGlass(0); if (onFaces()) sphere?.touch(); }
+  kick();
+};
+document.getElementById('json').onclick = () => {
+  const { pattern, minSide, ...rest } = layout;
+  if (rest.cube) delete rest.tiles;   // faces holds everything a renderer needs
+  download(`layout-${state.l}-${state.p}.json`, new Blob([JSON.stringify(rest, null, 1)], { type: 'application/json' }));
+};
+window.addEventListener('hashchange', () => { const s = readHash(); if (s && (s.l !== state.l || s.p !== state.p || s.v !== state.v)) apply(s); });
+
+document.body.classList.toggle('in-private', location.pathname.startsWith('/private/'));
+function start() {
+  npEl.max = (window.PHOTOS || []).length || 1;
+  npEl.value = npEl.max;
+  if (!window.PHOTOS || !PHOTOS.length) {
+    document.getElementById('info').textContent = favOnly && favorites ? 'No favorites here yet.' : 'No photos: run the build step first.';
+  } else {
+    apply(readHash() || { l: newSeed(), p: newSeed(), v: 'thumbs' });
+  }
+}
+// favorites only: keep just those (in place: the photo list and the date order are shared)
+if (favOnly && window.PHOTOS) {
+  favoritesLoaded.then(() => {
+    if (favorites) for (const list of [PHOTOS, dateOrder]) list.splice(0, list.length, ...list.filter(p => favorites.has(p.name)));
+    start();
+  });
+} else start();
+</script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Upload a photo set's JPEGs to S3; only new files, or files whose size changed, are sent (by size,
+# not date: a re-run of prep can touch every JPEG without changing it).
+# Usage: ./sync-to-s3 [s3://bucket/prefix] [--dry-run] [--from DIR] [--delete]
+#   DIR: the JPEG folder (default web/img/, the main set; a named set's is web/img-NAME/).
+#   --delete: also remove JPEGs at the destination that aren't in DIR.
+# Without a destination, S3_DEST from deploy.env is used. Run `uv run collage.py prep` first
+# if photos were added.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+dest="" dry=() from=web/img del=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry=(--dryrun) ;;
+    --from) from="${2:?--from needs a folder}"; shift ;;
+    --delete) del=(--delete) ;;
+    s3://*) dest="$1" ;;
+    *) echo "usage: $0 [s3://bucket/prefix] [--dry-run] [--from DIR] [--delete]" >&2; exit 2 ;;
+  esac
+  shift
+done
+from="${from%/}"
+if [[ -z "$dest" && -f deploy.env ]]; then
+  # shellcheck source=/dev/null
+  source deploy.env
+  dest="${S3_DEST:-}"
+fi
+[[ -n "$dest" ]] || { echo "no destination: pass s3://bucket/prefix or set S3_DEST in deploy.env" >&2; exit 2; }
+ls "$from"/*.jpg >/dev/null 2>&1 || { echo "no $from/*.jpg: run uv run collage.py prep" >&2; exit 1; }
+
+echo "$from/ -> ${dest%/}/ ($(find "$from" -maxdepth 1 -name '*.jpg' | wc -l | tr -d ' ') photos, with their small copies in sm/)"
+# one line per uploaded or deleted file from aws, turned into a single counting progress line
+aws s3 sync "$from/" "${dest%/}/" --no-progress --size-only "${dry[@]}" "${del[@]}" \
+  --exclude '*' --include '*.jpg' --cache-control 'public, max-age=86400' \
+  | awk '/delete:/ { d++ } !/delete:/ { n++ } { printf "\ruploaded: %d, deleted: %d", n, d }
+         END { printf "\ruploaded: %d, deleted: %d files\n", n, d }'

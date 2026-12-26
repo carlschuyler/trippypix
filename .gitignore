@@ -1,0 +1,29 @@
+# source photos and archives
+*.zip
+*.HEIC
+*.MP4
+photos/
+not-diag/
+# generated
+web/img/
+web/photos.js
+contact-sheet.jpg
+contact-upright.jpg
+collage*.jpg
+collage*.png
+.DS_Store
+# deploy settings
+deploy.env
+deploy.*.env
+!deploy.*.env.example
+# named photo sets: inputs, originals and generated files (manifest.json is kept)
+sets/*/src/
+sets/*/photos/
+sets/*/contact-*.jpg
+web/img-*/
+# photo lists (with GPS and times) live in S3, never in git
+site/**/photos.js
+# Cloudflare variables for import; holds secrets
+cloudflare.env
+web/version.js
+.envrc

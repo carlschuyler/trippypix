@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Deploy every photo set: each one's JPEGs to S3 and its page into its SITE_DIR, then commit the
+# SITE_DIRs (only) and push, which is what makes the host publish them.
+# A set is deployed when its env file exists (not committed; see the .example files):
+#   deploy.env        the main set           (now: the private photos)
+#   deploy.NAME.env   the named set NAME     (e.g. public, or another private bucket)
+# Settings in each env file:
+#   S3_DEST       s3://bucket/prefix for the JPEGs
+#   IMG_BASE      URL prefix the page loads them from (absolute, or relative to the page)
+#   SITE_DIR      where the page goes: site (served at /) or e.g. site/private (at /private/)
+#   PHOTOS_JS_S3  optional s3://… for photos.js: then it's uploaded there instead of written into
+#                 SITE_DIR, so the photo list never lands in git
+#   PHOTOS_JS_URL optional, for a set served at / (SITE_DIR=site) whose PHOTOS_JS_S3 is public:
+#                 the uploaded photos.js's public URL. /photos.js then redirects there
+#                 (site/_redirects, a Cloudflare Pages file). A private set's photos.js is
+#                 served by functions/private/ instead.
+#   SYNC_DELETE   optional 1: remove JPEGs at S3_DEST that aren't in this set
+# Photos taken out of a set (listed in its exclude.txt, e.g. by the crop editor's Delete) have
+# their JPEGs removed from S3_DEST.
+# Usage: ./deploy [--dry-run] [--no-push]
+#   --dry-run  lists the S3 changes and writes the local files; no upload, commit or push
+#   --no-push  uploads and commits, but doesn't push
+set -euo pipefail
+cd "$(dirname "$0")"
+
+dry=() push=1
+for a in "$@"; do
+  case "$a" in
+    --dry-run) dry=(--dry-run) ;;
+    --no-push) push=0 ;;
+    *) echo "usage: $0 [--dry-run] [--no-push]" >&2; exit 2 ;;
+  esac
+done
+
+# version shown under About: the commit deployed (+ if there were uncommitted changes) and the date
+commit=$(git rev-parse --short HEAD)
+if [[ -n "$(git status --porcelain -- web collage.py functions lib)" ]]; then commit+="+"; fi
+version=$(printf 'window.VERSION = {"commit": "%s", "date": "%s"};' "$commit" "$(date +%Y-%m-%d)")
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+: > "$work/site_dirs"
+
+# deploy_set ENV_FILE [NAME]: one set (run in a subshell, so its settings don't leak into the next)
+deploy_set() {
+  local env_file=$1 set_name=${2:-} from=web/img set_args=() excl=exclude.txt
+  if [[ -n "$set_name" ]]; then
+    from="web/img-$set_name" set_args=(--set "$set_name") excl="sets/$set_name/exclude.txt"
+  fi
+  echo "== ${set_name:-main set} ($env_file)"
+  PHOTOS_JS_S3="" PHOTOS_JS_URL="" SYNC_DELETE=""
+  # shellcheck source=/dev/null
+  source "$env_file"
+  : "${S3_DEST:?set S3_DEST in $env_file}" "${IMG_BASE:?set IMG_BASE in $env_file}" "${SITE_DIR:?set SITE_DIR in $env_file}"
+  echo "$SITE_DIR" >> "$work/site_dirs"
+  local del=(); [[ "$SYNC_DELETE" == 1 ]] && del=(--delete)
+
+  uv run collage.py "${set_args[@]}" smalls      # small copies (img/sm/) current before the upload
+  ./sync-to-s3 "$S3_DEST" --from "$from" "${dry[@]}" "${del[@]}"
+
+  # photos taken out of the set (its exclude list): remove their JPEGs from S3, in one call
+  if [[ -f "$excl" ]]; then
+    local inc=() n
+    while IFS= read -r n; do
+      n="${n%%[[:space:]]}"
+      [[ -z "$n" || "$n" == \#* ]] && continue
+      inc+=(--include "$n.jpg" --include "sm/$n.jpg")
+    done < "$excl"
+    if [[ ${#inc[@]} -gt 0 ]]; then
+      local rmdry=(); [[ ${#dry[@]} -gt 0 ]] && rmdry=(--dryrun)
+      local gone
+      gone=$(aws s3 rm "${S3_DEST%/}/" --recursive --exclude '*' "${inc[@]}" "${rmdry[@]}" | grep -c 'delete:' || true)
+      echo "removed from S3: $gone photo(s) taken out of the set"
+    fi
+  fi
+
+  mkdir -p "$SITE_DIR"
+  cp web/index.html web/favicon.ico web/favicon.png web/apple-touch-icon.png "$SITE_DIR/"
+  echo "$version" > "$SITE_DIR/version.js"
+  if [[ -n "$PHOTOS_JS_S3" ]]; then
+    local js="$work/photos-${set_name:-main}.js"
+    uv run collage.py "${set_args[@]}" build --img-base "$IMG_BASE" --out "$js"
+    if [[ ${#dry[@]} -gt 0 ]]; then
+      echo "(dry run) would upload photos.js to $PHOTOS_JS_S3"
+    else
+      aws s3 cp "$js" "$PHOTOS_JS_S3" --only-show-errors \
+        --content-type 'text/javascript; charset=utf-8' --cache-control 'no-cache'
+      echo "photos.js -> $PHOTOS_JS_S3"
+    fi
+    rm -f "$SITE_DIR/photos.js"
+    if [[ -n "$PHOTOS_JS_URL" ]]; then
+      [[ "$SITE_DIR" == site ]] || { echo "PHOTOS_JS_URL needs SITE_DIR=site (in $env_file)" >&2; exit 1; }
+      printf '/photos.js %s 302\n' "$PHOTOS_JS_URL" > "$SITE_DIR/_redirects"
+    fi
+  else
+    uv run collage.py "${set_args[@]}" build --img-base "$IMG_BASE" --out "$SITE_DIR/photos.js"
+  fi
+}
+
+[[ -f deploy.env ]] || { echo "missing deploy.env: copy deploy.env.example and fill it in" >&2; exit 1; }
+(deploy_set deploy.env)
+for f in deploy.*.env; do
+  [[ -f "$f" ]] || continue
+  name=${f#deploy.}; name=${name%.env}
+  (deploy_set "$f" "$name")
+done
+
+mapfile -t site_dirs < "$work/site_dirs"
+if [[ -z "$(git status --porcelain -- "${site_dirs[@]}")" ]]; then
+  echo "${site_dirs[*]}: unchanged, nothing to commit"
+elif [[ ${#dry[@]} -gt 0 ]]; then
+  git status --short -- "${site_dirs[@]}"
+  echo "(dry run) would commit ${site_dirs[*]} and push"
+else
+  # commit only the SITE_DIRs, whatever else is staged or changed
+  git add -- "${site_dirs[@]}"
+  git commit --quiet -m "Deploy: $commit" -- "${site_dirs[@]}"
+  echo "committed ${site_dirs[*]}: $(git log -1 --format='%h %s')"
+  if [[ $push == 1 ]]; then
+    git push --quiet origin HEAD
+    echo "pushed: the host publishes it now"
+  else
+    echo "not pushed (--no-push)"
+  fi
+fi
